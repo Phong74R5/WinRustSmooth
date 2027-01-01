@@ -51,6 +51,12 @@ pub fn resolve_tool(tools: &Tools, t: Tool) -> Option<String> {
 /// Open an address, a file or a program, or what stands in for it. Takes a while, so call it on its own thread.
 pub fn launch(tools: &Tools, target: &str) {
     vault::lend(target);
+    if target.eq_ignore_ascii_case("ms-screenclip:") {
+        if let Some(p) = bundled("rs-snip.exe") {
+            util::run(&p, "", false);
+            return;
+        }
+    }
     if let Some((t, words)) = Tool::of(target, std::path::Path::new(target).is_dir()) {
         // One that is gone leaves the work to Windows again.
         if let Some(p) = resolve_tool(tools, t) {

@@ -204,7 +204,7 @@ function Stop-SuiteProcesses {
     } else {
         @("rs-shell", "smooth-keyhook", "smooth", "rust-explorer", "rtaskmgr-win32", "wintools",
           "photoview", "rust-settings", "rust-shortcuts", "rs-launcher", "rs-wallpaper",
-          "wiztree", "debloat", "rs-du", "rs", "rs-unikey", "ShellAppRuntime")
+          "wiztree", "debloat", "rs-du", "rs", "rs-unikey", "rs-snip", "ShellAppRuntime")
     }
     foreach ($n in $names) {
         Stop-Process -Name $n -Force -ErrorAction SilentlyContinue
@@ -803,8 +803,8 @@ exit 0
 # SIG # Begin signature block
 # MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBp8oarqa3mAtkm
-# sPCIL30pJ1AIznUzd5J0VMvJ3Z2CzKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDyp49/+y1GyZJg
+# wheI6Zk5zpmHvLZOF+qazg7xEWztCaCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
 # iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
 # dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
 # NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
@@ -830,14 +830,14 @@ exit 0
 # PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
 # fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
 # MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBxzkgemg81StYf
-# +zEaxkonYxGDxvTaXh+wOZZPdTO+RTANBgkqhkiG9w0BAQEFAASCAYCDHDcqwZ5J
-# Hs6fZ6x+t/rKeDPIlquz6sYVDQLGrFPJwgV90pHY0G3rglHREP69neH79LMj9U0i
-# t2qTdCPhTQEhv7eStkyQWgErIjPjIlEM8Q+nQfKaM4O04/L9T8P5pBzJbbMg0S1e
-# WBlRdQsW8mRjVlwrAvx5BRARd+Y1dnFhdhbL7h+iV2SJbfIXZvwT4nCG/B3zpRd+
-# O/k8/mN6WhxdUdieuNaDB9eUQcz0fvtB6pLnP3JBTLz0oiF5GveQlZu3h27F2Tg8
-# mz0id67Ritei2KOQfmW++Ly3mERwkQOsWiKa+wXjbQPmqFebvWE9X7P7xF9bbF3k
-# doMGKVaC3mAECa9SpSawvSp4zmQ6CVR9YX8+YI9sf039LUnojWaqswaUB8zs6G96
-# 4ji1UKGoNaxMcbat1dZtCK13vqRc0CTw9cAvFJDegrvw7I8Cty2iO8hD7W4Csvid
-# xgr8O9LQWW+gF+VQjagho25oSzrm2vQ8Q4U94Zx2NFB16mJEfB5onGk=
+# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAghAAPAifcvC9z
+# DNrsC0sThHsVlPsQaCuneeF31B+YgjANBgkqhkiG9w0BAQEFAASCAYCwg/C6H3jH
+# XjtPDBSNsxWCC9JTtoEzcJpOjGxHGAluPiOu/Tad7FVNFUzfQyRRVAhi7oWKo6iO
+# gqOw6DUZvan2Ace5QvBHZC0wHVVaIc0AsCBuP4Po7uK6nDrLWJJytE2MqRPM9qaA
+# Z9p+DYmwspRqquGKEHjZXzUYu+QWGbL7686hVmXdXbvHnDVg+Ikau0/rvsHGWC/I
+# KzKhvOfn1aZwqyEwpyPU+Ag5If/Oz6g5rBtZpyUoY/RQZV6DnY7flj3HccH0LeKK
+# nLWGECtcgwm2PWuBPNQqQwBabEms3DvvO0QyXfeA8WLXWeGBc9PoJ1NXr69DGUoU
+# vpdldwc4sM35DKOesPVP1uSvtz1sdAlQLQklCX13zR2vWfVIaIKlA4oqGV5ILJZb
+# 1PiqFtfq3SklQxaT1t5iwyoCBf3vLmLU8H7gzNh+USysyzF04GapaAiVWUkyy7JF
+# TCCB1AuklGS8TebsFmY0rIyy/Z6R0qcbakhJu5oYCF+DPRRYx7w/Y7g=
 # SIG # End signature block

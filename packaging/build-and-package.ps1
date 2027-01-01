@@ -100,6 +100,15 @@ if (-not $SkipBuild) {
         cargo build --release --locked
         if ($LASTEXITCODE -ne 0) { throw "rs-unikey release build failed" }
     } finally { Pop-Location }
+
+    Write-Host "=== Building WinRust Snip (rs-snip.exe) ==="
+    Push-Location (Join-Path $root "rs-snip")
+    try {
+        cargo test --locked
+        if ($LASTEXITCODE -ne 0) { throw "rs-snip tests failed" }
+        cargo build --release --locked
+        if ($LASTEXITCODE -ne 0) { throw "rs-snip release build failed" }
+    } finally { Pop-Location }
 }
 
 # 4. Stage portable suite
@@ -122,7 +131,8 @@ $binaries = @(
     (Join-Path $winrustDir "target\release\photoview.exe"),
     (Join-Path $winrustDir "plugins\rust-search\target\release\rs.exe"),
     (Join-Path $winrustDir "plugins\rust-search\target\release\rs-launcher.exe"),
-    (Join-Path $root "rs-unikey\target\release\rs-unikey.exe")
+    (Join-Path $root "rs-unikey\target\release\rs-unikey.exe"),
+    (Join-Path $root "rs-snip\target\release\rs-snip.exe")
 )
 
 foreach ($bin in $binaries) {

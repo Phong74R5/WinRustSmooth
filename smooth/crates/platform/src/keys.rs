@@ -360,8 +360,9 @@ impl Machine {
                     0x42 if !self.shift => Some(Key::Tray),
                     0x58 if !self.shift => Some(Key::System),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
-                    // Win+Shift+S is a screenshot and stays with Windows.
+                    // Win+Shift+S is a screenshot: intercept when bundled shell_tools are active so rs-snip launches instantaneously.
                     0x53 | 0x51 if on.search && !self.shift => Some(Key::Search),
+                    0x53 if on.shell_tools && self.shift => Some(Key::Native(vk, true)),
                     0x45 | 0x49 if on.shell_tools && !self.shift => Some(Key::Native(vk, false)),
                     _ if on.no_explorer && native(v, self.shift) => Some(Key::Native(vk, self.shift)),
                     _ => None,

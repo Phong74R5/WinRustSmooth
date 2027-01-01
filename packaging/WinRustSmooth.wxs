@@ -4,7 +4,7 @@
 
   <?define ProductName = "WinRustSmooth" ?>
   <?ifndef ProductVersion ?>
-    <?define ProductVersion = "1.0.4" ?>
+    <?define ProductVersion = "1.0.5" ?>
   <?endif?>
   <?define Manufacturer = "WinRustSmooth (Smooth + WinRust)" ?>
   <?define UpgradeCode = "9E7A2C41-5D3B-4B8F-9A61-3F8C2E14D702" ?>
@@ -116,6 +116,9 @@
       <Component Id="CmpRsUniKeyExe" Guid="A1011017-4C2B-4E91-9A01-7D2F5E8C0017" Win64="yes">
         <File Id="FileRsUniKeyExe" Source="$(var.StageDir)\rs-unikey.exe" KeyPath="yes" />
       </Component>
+      <Component Id="CmpRsSnipExe" Guid="A1011020-4C2B-4E91-9A01-7D2F5E8C0020" Win64="yes">
+        <File Id="FileRsSnipExe" Source="$(var.StageDir)\rs-snip.exe" KeyPath="yes" />
+      </Component>
       <Component Id="CmpSha256Sums" Guid="A1011016-4C2B-4E91-9A01-7D2F5E8C0016" Win64="yes">
         <File Id="FileSha256Sums" Source="$(var.StageDir)\SHA256SUMS.txt" KeyPath="yes" />
       </Component>
@@ -210,6 +213,7 @@
         <Shortcut Id="ScShortcuts" Name="WinRust Shortcuts" Target="[INSTALLDIR]rust-shortcuts.exe" WorkingDirectory="INSTALLDIR" Description="Configure global WinRust hotkeys" />
         <Shortcut Id="ScWallpaper" Name="WinRust Wallpaper" Target="[INSTALLDIR]rs-wallpaper.exe" WorkingDirectory="INSTALLDIR" Description="Wallpaper manager" />
         <Shortcut Id="ScUniKey" Name="WinRust UniKey" Target="[INSTALLDIR]rs-unikey.exe" WorkingDirectory="INSTALLDIR" Description="Native Rust Vietnamese IME (Telex &amp; VNI)" />
+        <Shortcut Id="ScSnip" Name="WinRust Snip" Target="[INSTALLDIR]rs-snip.exe" WorkingDirectory="INSTALLDIR" Description="Instant native screenshot overlay (Win+Shift+S)" />
         <Shortcut Id="ScCheckUpdates" Name="Check for WinRustSmooth Updates"
                   Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
                   Arguments="-NoProfile -ExecutionPolicy Bypass -NoExit -File &quot;[INSTALLDIR]scripts\Update-WinRustSmooth.ps1&quot;"
@@ -357,7 +361,7 @@
     <SetProperty Id="OPT_FLAGS" Value="[OPT_ZEROEXP][OPT_TOOLS][OPT_NTFS][OPT_PRESETS][OVERWRITE_PRESETS][OPT_DEFENDER][OPT_UNIKEY][OPT_ONEDRIVE]" Before="InstallFiles" Sequence="execute" />
 
     <SetProperty Id="CA_StopBeforeInstall"
-                 Value="&quot;[PS_EXE]&quot; -NoP -Command &quot;Stop-Process -Name rs-shell,smooth-keyhook,smooth,rust-explorer,rtaskmgr-win32,wintools,photoview,rust-settings,rs,rs-unikey -Force -EA 0&quot;"
+                 Value="&quot;[PS_EXE]&quot; -NoP -Command &quot;Stop-Process -Name rs-shell,smooth-keyhook,smooth,rust-explorer,rtaskmgr-win32,wintools,photoview,rust-settings,rs,rs-unikey,rs-snip -Force -EA 0&quot;"
                  Before="CA_StopBeforeInstall"
                  Sequence="execute" />
     <CustomAction Id="CA_StopBeforeInstall"

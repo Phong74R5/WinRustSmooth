@@ -11,7 +11,7 @@
 param(
     [switch]$Rebuild,
     [switch]$SkipSign,
-    [string]$Version = "1.0.4",
+    [string]$Version = "1.0.5",
     [string]$UpdateRepo = "",
     [string]$CertSubject = "CN=WinRustSmooth Local Code Signing"
 )
@@ -42,6 +42,10 @@ $rsUnikeyBuilt = Join-Path $root "rs-unikey\target\release\rs-unikey.exe"
 if (Test-Path -LiteralPath $rsUnikeyBuilt) {
     Copy-Item -LiteralPath $rsUnikeyBuilt -Destination (Join-Path $stageDir "rs-unikey.exe") -Force
 }
+$rsSnipBuilt = Join-Path $root "rs-snip\target\release\rs-snip.exe"
+if (Test-Path -LiteralPath $rsSnipBuilt) {
+    Copy-Item -LiteralPath $rsSnipBuilt -Destination (Join-Path $stageDir "rs-snip.exe") -Force
+}
 $smoothStaged = Join-Path $stageDir "smooth.exe"
 if (!(Test-Path -LiteralPath $smoothStaged)) {
     throw "Missing staged binary: $smoothStaged. Run with -Rebuild or run build-and-package.ps1 first."
@@ -52,7 +56,7 @@ $requiredExes = @(
     "smooth.exe", "smooth-keyhook.exe", "rs-shell.exe", "rust-explorer.exe",
     "rtaskmgr-win32.exe", "wintools.exe", "photoview.exe", "rust-settings.exe",
     "rs.exe", "rs-launcher.exe", "rs-du.exe", "wiztree.exe",
-    "debloat.exe", "rs-wallpaper.exe", "rust-shortcuts.exe", "rs-unikey.exe"
+    "debloat.exe", "rs-wallpaper.exe", "rust-shortcuts.exe", "rs-unikey.exe", "rs-snip.exe"
 )
 foreach ($exe in $requiredExes) {
     $p = Join-Path $stageDir $exe
