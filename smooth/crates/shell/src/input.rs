@@ -268,16 +268,16 @@ impl App {
                         self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
                         self.haul();
                     }
-                    (Slot::Pop, None)
+                    (slot @ (Slot::Sheet | Slot::Pop), None)
                         if far > APP_DRAG
                             && self.panel() == Some(&What::Switcher)
                             && self.st.task_view
                             && smooth_platform::desks::virtual_mode() =>
                     {
-                        let place = *place;
-                        let Some((Act::Window(hwnd), _)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
-                        self.squeeze(n, Slot::Pop, false);
-                        self.feel(n, Slot::Pop, place, None);
+                        let (slot, place) = (*slot, *place);
+                        let Some((Act::Window(hwnd), _)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
                         self.grab = Grab::DeskWin(hwnd);
                         self.st.desk_drag = Some((hwnd, None));
                         self.dirty |= topic::VIEW;
@@ -321,7 +321,8 @@ impl App {
 
     fn drag_desk_win(&mut self, n: usize, hwnd: isize, x: f32, y: f32) {
         if let Some(id) = self.st.owner.get(&hwnd).cloned() {
-            if let Some(b) = self.st.icon(&id) {
+            let key = self.st.icon_of(&id, hwnd);
+            if let Some(b) = self.st.icon(&key) {
                 for s in &mut self.screens {
                     let _ = s.hold(self.motion, &b, (32.0, 32.0), self.last, 0.0);
                 }
@@ -701,7 +702,7 @@ impl App {
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         self.dropping = false;
-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. }) {
+        if matches!(self.grab, Grab::Window | Grab::DeskWin(_) | Grab::Tray | Grab::Start { .. }) {
             // Any other button means "never mind".
             win::capture(None);
             return self.let_go();
@@ -855,7 +856,7 @@ impl App {
     fn release(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         // A fast drag can arrive as a press and a release without an intervening move.
-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
+        if matches!(self.grab, Grab::Window | Grab::DeskWin(_) | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
             self.moved(h, sx, sy);
         }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
