@@ -65,6 +65,8 @@ pub enum Grab {
     Island(Island, f32),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// A window tile dragged inside Task View onto a virtual desktop pill (or `+ New desktop`).
+    DeskWin(isize),
     /// Pressed beside the switcher, which is gone. Whoever lies there is not to get the release alone.
     Beside,
     /// The settings, taken where there is nothing to click: where the pointer was, and how far from the middle they were.
@@ -266,6 +268,21 @@ impl App {
                         self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
                         self.haul();
                     }
+                    (Slot::Pop, None)
+                        if far > APP_DRAG
+                            && self.panel() == Some(&What::Switcher)
+                            && self.st.task_view
+                            && smooth_platform::desks::virtual_mode() =>
+                    {
+                        let place = *place;
+                        let Some((Act::Window(hwnd), _)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        self.squeeze(n, Slot::Pop, false);
+                        self.feel(n, Slot::Pop, place, None);
+                        self.grab = Grab::DeskWin(hwnd);
+                        self.st.desk_drag = Some((hwnd, None));
+                        self.dirty |= topic::VIEW;
+                        self.drag_desk_win(n, hwnd, x, y);
+                    }
                     _ => {}
                 }
             }
@@ -290,11 +307,61 @@ impl App {
             }
             Grab::Island(i, grip) => self.drag_island(n, *i, at - grip),
             Grab::Window | Grab::Beside => {}
+            Grab::DeskWin(hwnd) => {
+                let hwnd = *hwnd;
+                self.drag_desk_win(n, hwnd, x, y);
+            }
             Grab::Tray => self.drag_tray(),
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
             }
+        }
+    }
+
+    fn drag_desk_win(&mut self, n: usize, hwnd: isize, x: f32, y: f32) {
+        if let Some(id) = self.st.owner.get(&hwnd).cloned() {
+            if let Some(b) = self.st.icon(&id) {
+                for s in &mut self.screens {
+                    let _ = s.hold(self.motion, &b, (32.0, 32.0), self.last, 0.0);
+                }
+            }
+        }
+        let target = self.screens[n]
+            .hit(&self.st, x, y)
+            .and_then(|(slot, place)| self.screens[n].spot(slot, place?))
+            .and_then(|(spot, _)| match spot.act {
+                Act::Desktop(i) if i != self.st.desks.shown => Some(i),
+                Act::NewDesktop => Some(usize::MAX),
+                _ => None,
+            });
+        if self.st.desk_drag != Some((hwnd, target)) {
+            self.st.desk_drag = Some((hwnd, target));
+            self.dirty |= topic::VIEW;
+        }
+    }
+    fn drop_desk_win(&mut self, hwnd: isize, cancel: bool) {
+        for s in &mut self.screens {
+            s.let_go(self.motion, true);
+        }
+        let target = self.st.desk_drag.take().and_then(|(_, to)| to);
+        self.dirty |= topic::VIEW;
+        if cancel {
+            return;
+        }
+        let Some(to) = target else { return };
+        let ok = if to == usize::MAX {
+            smooth_platform::desks::move_window_to_new(hwnd)
+        } else {
+            smooth_platform::desks::move_window_to(hwnd, to)
+        };
+        if ok {
+            self.st.switch.retain(|&x| x != hwnd);
+            self.switch_all.retain(|&x| x != hwnd);
+            self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+            self.after(Tick::Windows, 50);
+        } else {
+            self.say(tr("This window stays where it is"), tr("It runs as administrator, so Windows does not let others move it."));
         }
     }
 
@@ -863,6 +930,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::DeskWin(hwnd) => self.drop_desk_win(hwnd, false),
             Grab::Tray => self.drop_tray(false),
             _ => {}
         }
@@ -903,6 +971,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::DeskWin(hwnd) => self.drop_desk_win(hwnd, true),
             Grab::Tray => self.drop_tray(true),
             Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
@@ -1980,6 +2049,7 @@ impl App {
         self.cancel(Tick::Switcher);
         keys::set_switching(false);
         self.st.task_view = false;
+        self.st.desk_drag = None;
         self.st.switch.clear();
         self.st.pointed = None;
         self.switch_all.clear();

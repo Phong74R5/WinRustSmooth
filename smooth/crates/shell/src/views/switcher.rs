@@ -7,9 +7,19 @@ use smooth_core::rect;
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
 const DESK_STRIP: f32 = 46.0;
+const DESK_PILL_W: f32 = 108.0;
+const DESK_GAP: f32 = 6.0;
+const DESK_BTN_W: f32 = 34.0;
 
 fn show_desks(st: &State) -> bool {
     st.task_view || st.desks.all.len() > 1
+}
+
+/// Ideal width needed for the virtual desktop strip (all desktop pills + optional close + add button).
+fn strip_width(count: usize) -> f32 {
+    let n = count.max(1) as f32;
+    let close_w = if count > 1 { DESK_BTN_W + DESK_GAP } else { 0.0 };
+    n * DESK_PILL_W + n * DESK_GAP + close_w + DESK_BTN_W
 }
 
 /// Columns and tile size for `n` windows on this screen.
@@ -44,7 +54,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     let desks_h = if show_desks(st) { DESK_STRIP } else { 0.0 };
     let desks_min_w = if show_desks(st) {
-        (st.desks.all.len() as f32 * 116.0 + 160.0).min(ctx.w * 0.86)
+        (strip_width(st.desks.all.len()) + 2.0 * PAD).min(ctx.w * 0.90)
     } else {
         0.0
     };
@@ -63,42 +73,46 @@ pub fn draw(ui: &mut Ui) {
         a.cut_top(12.0);
         let count = st.desks.all.len().max(1);
         let can_close = count > 1;
-        let pill_w = 104.0;
-        let gap = 8.0;
-        let new_w = 112.0;
-        let close_w = if can_close { 34.0 + gap } else { 0.0 };
-        let total = count as f32 * pill_w + (count as f32) * gap + new_w + close_w;
+        let close_w = if can_close { DESK_BTN_W + DESK_GAP } else { 0.0 };
+        let fixed_w = close_w + DESK_BTN_W + (count as f32) * DESK_GAP;
+        // Shrink pills proportionally if many desktops exist so every desktop always fits cleanly.
+        let pill_w = ((strip.w - fixed_w) / count as f32).clamp(44.0, DESK_PILL_W);
+        let total = count as f32 * pill_w + fixed_w;
         let mut x = (strip.cx() - total * 0.5).max(strip.x);
+        let drop_target = st.desk_drag.and_then(|(_, to)| to);
         for i in 0..count {
-            if x + pill_w > strip.right() - new_w - close_w {
-                break;
-            }
             let r = rect(x, strip.y, pill_w, 32.0);
             let active = i == st.desks.shown;
-            let name = super::bar::desk_name(st, i);
-            if active {
+            let dropping = drop_target == Some(i);
+            let full_name = super::bar::desk_name(st, i);
+            let label = if pill_w < 74.0 { (i + 1).to_string() } else { full_name.clone() };
+            if active || dropping {
                 ui.p.fill(r, 10.0, c.accent);
             } else {
                 ui.plate(r, 10.0, c.card);
             }
-            let s = ui.spot(r, &name, 10.0, Act::Desktop(i));
+            let s = ui.spot(r, &full_name, 10.0, Act::Desktop(i));
             s.role = Role::Radio(active);
-            ui.center(&name, r.inset(8.0, 0.0), 12.0, if active { 600 } else { 500 }, if active { c.on_accent } else { c.dim });
-            x += pill_w + gap;
+            s.tip = Some(full_name);
+            ui.center(&label, r.inset(6.0, 0.0), 12.0, if active || dropping { 600 } else { 500 }, if active || dropping { c.on_accent } else { c.dim });
+            x += pill_w + DESK_GAP;
         }
         if can_close {
-            let cr = rect(x, strip.y, 32.0, 32.0);
+            let cr = rect(x, strip.y, DESK_BTN_W, 32.0);
             ui.plate(cr, 10.0, c.card);
             ui.icon_button(cr, g::CLOSE, tr("Close desktop"), Act::CloseDesktop);
-            x += 32.0 + gap;
+            x += DESK_BTN_W + DESK_GAP;
         }
-        let nr = rect(x, strip.y, new_w, 32.0);
-        ui.plate(nr, 10.0, c.card);
-        let _ = ui.spot(nr, tr("New desktop"), 10.0, Act::NewDesktop);
-        let mut inner = nr.inset(10.0, 0.0);
-        ui.p.icon(g::ADD, inner.cut_left(16.0), 12.0, c.text);
-        inner.cut_left(4.0);
-        ui.text(tr("New desktop"), inner, 12.0, 500, c.text);
+        let nr = rect(x, strip.y, DESK_BTN_W, 32.0);
+        let dropping_new = drop_target == Some(usize::MAX);
+        if dropping_new {
+            ui.p.fill(nr, 10.0, c.accent);
+        } else {
+            ui.plate(nr, 10.0, c.card);
+        }
+        let s = ui.spot(nr, tr("New desktop"), 10.0, Act::NewDesktop);
+        s.tip = Some(tr("New desktop").into());
+        ui.p.icon(g::ADD, nr, 14.0, if dropping_new { c.on_accent } else { c.text });
     }
     if !st.draft(Field::Filter).is_empty() {
         let mut f = a.cut_top(34.0);
@@ -187,6 +201,38 @@ mod tests {
     #[test]
     fn minimized_windows_have_a_picture_too() {
         assert_eq!(drawn(&mut state(), &[(1, "", false), (2, "", true)]), [1, 2]);
+    }
+    #[test]
+    fn task_view_renders_every_desktop_pill_and_controls_inside_panel() {
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let gfx = smooth_compose::Gfx::new().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        for count in [1usize, 2, 3, 6] {
+            let mut st = state();
+            st.task_view = true;
+            st.desks.all = (1..=count)
+                .map(|i| smooth_platform::desks::Desk { id: format!("vdesk-{i}"), name: String::new() })
+                .collect();
+            st.desks.shown = count - 1;
+            let (pw, ph) = size(&st, ctx);
+            let mut o = Out::default();
+            gfx.offscreen(pw.ceil() as u32, ph.ceil() as u32, 1.0, |p| {
+                p.inner(rect(0.0, 0.0, pw, ph), |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    draw(&mut ui);
+                    o = ui.done();
+                })
+            })
+            .unwrap();
+            for i in 0..count {
+                let spot = o.spots.iter().find(|s| matches!(s.act, Act::Desktop(n) if n == i)).expect("desktop pill present");
+                assert!(spot.r.x >= 0.0 && spot.r.right() <= pw + 0.5, "pill {i} fits in {pw} (got {:?})", spot.r);
+            }
+            assert!(o.spots.iter().any(|s| matches!(s.act, Act::NewDesktop)));
+            assert_eq!(o.spots.iter().any(|s| matches!(s.act, Act::CloseDesktop)), count > 1);
+        }
     }
     #[test]
     fn the_window_under_the_pointer_can_be_closed() {

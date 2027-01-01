@@ -130,6 +130,26 @@ impl VirtualState {
         }
         all
     }
+
+    /// Moves a window from the active desktop into another existing desktop `to`.
+    fn move_window(&mut self, w: SavedWin, to: usize) -> bool {
+        if to >= self.desks.len() || to == self.shown {
+            return false;
+        }
+        if !self.hidden[to].iter().any(|x| x.hwnd == w.hwnd) {
+            self.hidden[to].push(w);
+        }
+        true
+    }
+
+    /// Creates a new desktop without leaving the active desktop and places `w` onto it.
+    fn move_window_to_new(&mut self, w: SavedWin) -> Desks {
+        let id = format!("vdesk-{}", self.next_id);
+        self.next_id += 1;
+        self.desks.push(Desk { id, name: String::new() });
+        self.hidden.push(vec![w]);
+        self.snapshot()
+    }
 }
 
 static VIRTUAL: LazyLock<Mutex<(VirtualState, Option<Post<Desks>>)>> =
@@ -360,6 +380,58 @@ pub fn task_view() -> bool {
     shortcut(&[VK_LWIN], VK_TAB)
 }
 
+/// Moves a visible top-level window `hwnd` from the active virtual desktop onto `target_desk` (Mode 2).
+/// Returns `false` if the window could not be hidden (e.g. elevated Admin window blocked by UIPI).
+pub fn move_window_to(hwnd: isize, target_desk: usize) -> bool {
+    if !virtual_mode() || hwnd == 0 {
+        return false;
+    }
+    let h = HWND(hwnd as _);
+    if !unsafe { IsWindow(Some(h)) }.as_bool() {
+        return false;
+    }
+    let can_move = {
+        let g = VIRTUAL.lock().unwrap_or_else(|e| e.into_inner());
+        target_desk < g.0.desks.len() && target_desk != g.0.shown
+    };
+    if !can_move {
+        return false;
+    }
+    let minimized = unsafe { IsIconic(h) }.as_bool();
+    if !unsafe { ShowWindowAsync(h, SW_HIDE) }.as_bool() {
+        return false;
+    }
+    let moved = {
+        let mut g = VIRTUAL.lock().unwrap_or_else(|e| e.into_inner());
+        g.0.move_window(SavedWin { hwnd, minimized }, target_desk)
+    };
+    if moved {
+        emit_virtual();
+    }
+    moved
+}
+
+/// Creates a new virtual desktop (staying on the current one) and moves `hwnd` onto it (Mode 2).
+pub fn move_window_to_new(hwnd: isize) -> bool {
+    if !virtual_mode() || hwnd == 0 {
+        return false;
+    }
+    let h = HWND(hwnd as _);
+    if !unsafe { IsWindow(Some(h)) }.as_bool() {
+        return false;
+    }
+    let minimized = unsafe { IsIconic(h) }.as_bool();
+    if !unsafe { ShowWindowAsync(h, SW_HIDE) }.as_bool() {
+        return false;
+    }
+    {
+        let mut g = VIRTUAL.lock().unwrap_or_else(|e| e.into_inner());
+        g.0.move_window_to_new(SavedWin { hwnd, minimized });
+    }
+    emit_virtual();
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +485,14 @@ mod tests {
         let drained = v.drain_all_hidden();
         assert_eq!(drained, vec![SavedWin { hwnd: 301, minimized: false }, SavedWin { hwnd: 401, minimized: true }]);
         assert!(v.drain_all_hidden().is_empty());
+
+        // Move window to another existing desktop and to a brand new desktop
+        assert!(!v.move_window(SavedWin { hwnd: 501, minimized: false }, 2)); // same as shown
+        assert!(v.move_window(SavedWin { hwnd: 501, minimized: false }, 0));
+        let snap = v.move_window_to_new(SavedWin { hwnd: 502, minimized: true });
+        assert_eq!((snap.all.len(), snap.shown), (4, 2)); // stayed on Desktop 3 while creating Desktop 4
+        let moved_to_new = v.switch_by(1, || vec![]).unwrap();
+        assert_eq!(moved_to_new, vec![SavedWin { hwnd: 502, minimized: true }]);
     }
 
     #[test]

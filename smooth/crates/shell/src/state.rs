@@ -774,6 +774,8 @@ pub struct State {
     pub switch: Vec<isize>,
     /// True when `What::Switcher` was opened as sticky Win+Tab Task View (with Virtual Desktops strip).
     pub task_view: bool,
+    /// Dragging a window inside Task View: `(hwnd, hovered_target)` where target is `Some(desk_idx)` or `Some(usize::MAX)` for New desktop.
+    pub desk_drag: Option<(isize, Option<usize>)>,
     /// The window under the pointer in the switcher.
     pub pointed: Option<isize>,
     pub monitor: isize,
@@ -963,6 +965,7 @@ impl State {
             wifi_forget: None,
             switch: vec![],
             task_view: false,
+            desk_drag: None,
             pointed: None,
             monitor: 0,
             main: 0,
