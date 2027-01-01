@@ -46,6 +46,10 @@ pub enum Key {
     Lock(bool, bool),
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
+    /// Win+Tab in Zero-Explorer Mode 2: open Smooth's Task View & Virtual Desktop switcher.
+    TaskView,
+    /// Ctrl+Win+Left (-1), Ctrl+Win+Right (+1), Ctrl+Win+D (+2 new), Ctrl+Win+F4 (-2 close) in Mode 2.
+    Desk(i8),
 }
 
 /// Handle standalone Win while leaving Win combinations to Windows.
@@ -347,9 +351,19 @@ impl Machine {
         }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
-            if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
-                self.kept = true;
-                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
+            if !self.alt && ctrl && !self.shift {
+                let ck = match v {
+                    VK_V if on.win => Some(Key::Sound),
+                    VK_LEFT if on.no_explorer => Some(Key::Desk(-1)),
+                    VK_RIGHT if on.no_explorer => Some(Key::Desk(1)),
+                    VK_D if on.no_explorer => Some(Key::Desk(2)),
+                    VK_F4 if on.no_explorer => Some(Key::Desk(-2)),
+                    _ => None,
+                };
+                if let Some(k) = ck {
+                    self.kept = true;
+                    return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(k) };
+                }
             }
             if !self.alt && !ctrl {
                 let k = match vk {
@@ -364,6 +378,7 @@ impl Machine {
                     0x53 | 0x51 if on.search && !self.shift => Some(Key::Search),
                     0x53 if on.shell_tools && self.shift => Some(Key::Native(vk, true)),
                     0x45 | 0x49 if on.shell_tools && !self.shift => Some(Key::Native(vk, false)),
+                    x if x == VK_TAB.0 && on.no_explorer && !self.shift => Some(Key::TaskView),
                     _ if on.no_explorer && native(v, self.shift) => Some(Key::Native(vk, self.shift)),
                     _ => None,
                 };
@@ -714,6 +729,8 @@ fn encode_key(k: Key) -> (usize, isize) {
         Key::Language => (17, 0),
         Key::Lock(num, on) => (18 | ((num as usize) << 8) | ((on as usize) << 9), 0),
         Key::Native(vk, shift) => (19 | ((shift as usize) << 8), vk as isize),
+        Key::TaskView => (20, 0),
+        Key::Desk(cmd) => (21, cmd as isize),
     }
 }
 
@@ -741,6 +758,8 @@ fn decode_key(w: usize, l: isize) -> Option<Key> {
         17 => Some(Key::Language),
         18 => Some(Key::Lock(b1, b2)),
         19 => Some(Key::Native(l as u16, b1)),
+        20 => Some(Key::TaskView),
+        21 => Some(Key::Desk(l as i8)),
         _ => None,
     }
 }
@@ -1750,6 +1769,9 @@ mod tests {
             Key::Lock(true, false),
             Key::Native(VK_I.0, false),
             Key::Native(VK_LEFT.0, true),
+            Key::TaskView,
+            Key::Desk(-1),
+            Key::Desk(2),
         ];
         for k in all {
             let (w, l) = encode_key(k);

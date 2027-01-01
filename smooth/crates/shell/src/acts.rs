@@ -114,10 +114,15 @@ impl App {
         }
     }
     /// Does something with the virtual desktops, or says that Windows did not take it.
-    fn at_desks(&mut self, done: impl FnOnce() -> bool) {
-        self.close(false);
+    pub(crate) fn at_desks(&mut self, done: impl FnOnce() -> bool) {
+        let keep_tv = self.panel() == Some(&What::Switcher) && self.st.task_view;
+        if !keep_tv {
+            self.close(false);
+        }
         if !self.run.hands_off && !done() {
             self.say(tr("Virtual desktops"), tr("That did not work"));
+        } else if desks::virtual_mode() {
+            self.after(Tick::Windows, 50);
         }
     }
     /// So many desktops further, but not past the last or the first one.
@@ -310,11 +315,27 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
-            Act::Desktop(n) if n == self.st.desks.shown => self.at_desks(desks::task_view),
+            Act::Desktop(n) if n == self.st.desks.shown => {
+                if desks::virtual_mode() {
+                    if self.panel() == Some(&What::Switcher) && self.st.task_view {
+                        self.close(false);
+                    } else {
+                        self.open_task_view();
+                    }
+                } else {
+                    self.at_desks(desks::task_view);
+                }
+            }
             Act::Desktop(n) => self.next_desk(n as isize - self.st.desks.shown as isize),
             Act::NewDesktop => self.at_desks(desks::add),
             Act::CloseDesktop => self.at_desks(desks::close),
-            Act::TaskView => self.at_desks(desks::task_view),
+            Act::TaskView => {
+                if desks::virtual_mode() {
+                    self.open_task_view();
+                } else {
+                    self.at_desks(desks::task_view);
+                }
+            }
             Act::EmptyRecycleBin => {
                 self.expect();
                 self.close(false);

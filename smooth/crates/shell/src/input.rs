@@ -1475,6 +1475,18 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k) => return,
+            VK_LEFT | VK_RIGHT if self.panel() == Some(&What::Switcher) && self.st.task_view && !menu && !ctrl && !shift => {
+                self.choose(if k == VK_LEFT { -1 } else { 1 });
+                return;
+            }
+            VK_RETURN if self.panel() == Some(&What::Switcher) && self.st.task_view && self.focus.is_none() => {
+                let to = self.st.switch.get(self.st.selected).copied();
+                self.close(to.is_none());
+                if let Some(h) = to {
+                    wins::activate(h);
+                }
+                return;
+            }
             // The letters stand in rows, other menus are read down.
             VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -1854,6 +1866,14 @@ impl App {
                 }
             }
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
+            Key::TaskView => self.open_task_view(),
+            Key::Desk(cmd) => match cmd {
+                -1 => self.next_desk(-1),
+                1 => self.next_desk(1),
+                2 => self.at_desks(smooth_platform::desks::add),
+                -2 => self.at_desks(smooth_platform::desks::close),
+                _ => {}
+            },
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
@@ -1932,9 +1952,34 @@ impl App {
             self.clear_switch();
         }
     }
+    pub fn open_task_view(&mut self) {
+        if self.panel() == Some(&What::Switcher) && self.st.task_view {
+            self.close(true);
+            return;
+        }
+        self.switch_on = self.here();
+        self.st.task_view = true;
+        self.refresh_task_view();
+        self.open(What::Switcher, Some(self.switch_on), None);
+    }
+    pub fn refresh_task_view(&mut self) {
+        use smooth_core::tasks::{by_use, nearby};
+        self.windows();
+        let st = &mut self.st;
+        let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).collect();
+        let mut list = by_use(&stacked, &self.recent);
+        if st.cfg.switcher.this_screen {
+            list = nearby(list, |h| st.wins.iter().any(|w| w.hwnd == h && w.monitor == self.switch_on));
+        }
+        st.selected = st.selected.min(list.len().saturating_sub(1));
+        st.switch = list.clone();
+        self.switch_all = list;
+        self.dirty |= topic::VIEW;
+    }
     pub fn clear_switch(&mut self) {
         self.cancel(Tick::Switcher);
         keys::set_switching(false);
+        self.st.task_view = false;
         self.st.switch.clear();
         self.st.pointed = None;
         self.switch_all.clear();

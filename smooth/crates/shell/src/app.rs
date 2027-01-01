@@ -832,7 +832,7 @@ impl App {
             self.cancel(Tick::Line);
         }
         self.sings = sings;
-        if self.st.cfg.bar.zone(Island::Desktops).is_none() && self.st.cfg.bar.scrolling != Scrolling::Desktops {
+        if !os::desks::virtual_mode() && self.st.cfg.bar.zone(Island::Desktops).is_none() && self.st.cfg.bar.scrolling != Scrolling::Desktops {
             self.to.desks = None;
         } else if self.to.desks.is_none() {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
@@ -990,6 +990,9 @@ impl App {
             Tick::Rested => crate::uia::publish(self),
             Tick::Windows => {
                 self.windows();
+                if self.panel() == Some(&What::Switcher) && self.st.task_view {
+                    self.refresh_task_view();
+                }
                 self.look_around();
             }
             Tick::Passing => {
@@ -1338,6 +1341,7 @@ impl App {
                 }
             }
             Ev::Ending => {
+                os::desks::restore_all();
                 self.screen_time();
                 self.save_now();
             }
@@ -1693,7 +1697,10 @@ impl App {
             Msg::Keyboard(_) => {}
             Msg::Desks(d) => {
                 self.st.desks = d;
-                self.dirty |= topic::APPS;
+                self.dirty |= topic::APPS | topic::VIEW;
+                if self.panel() == Some(&What::Switcher) && self.st.task_view {
+                    self.refresh_task_view();
+                }
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
@@ -3735,6 +3742,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        os::desks::restore_all();
         self.end_peek();
         wins::let_banner();
         // From now on nobody is told that this copy is running, so another one can take its place.

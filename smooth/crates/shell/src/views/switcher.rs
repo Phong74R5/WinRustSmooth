@@ -6,11 +6,16 @@ use smooth_core::rect;
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
+const DESK_STRIP: f32 = 46.0;
+
+fn show_desks(st: &State) -> bool {
+    st.task_view || st.desks.all.len() > 1
+}
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     let n = n.max(1);
-    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
+    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.70 - 2.0 * PAD);
     let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
     // Allow a small reduction in tile width to avoid an unnecessarily tall grid.
     // E.g. nine windows on a 1920x1080 screen fit 5+4 almost as large as 3+3+3.
@@ -37,16 +42,64 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
+    let desks_h = if show_desks(st) { DESK_STRIP } else { 0.0 };
+    let desks_min_w = if show_desks(st) {
+        (st.desks.all.len() as f32 * 116.0 + 160.0).min(ctx.w * 0.86)
+    } else {
+        0.0
+    };
     if n == 0 {
-        return (380.0, 130.0 + filter);
+        return (380.0f32.max(desks_min_w), 130.0 + filter + desks_h);
     }
     let (cols, w, h) = grid(n, ctx);
-    ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
+    ((cols as f32 * w + 2.0 * PAD).max(260.0).max(desks_min_w), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter + desks_h)
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
+    if show_desks(st) {
+        let strip = a.cut_top(34.0);
+        a.cut_top(12.0);
+        let count = st.desks.all.len().max(1);
+        let can_close = count > 1;
+        let pill_w = 104.0;
+        let gap = 8.0;
+        let new_w = 112.0;
+        let close_w = if can_close { 34.0 + gap } else { 0.0 };
+        let total = count as f32 * pill_w + (count as f32) * gap + new_w + close_w;
+        let mut x = (strip.cx() - total * 0.5).max(strip.x);
+        for i in 0..count {
+            if x + pill_w > strip.right() - new_w - close_w {
+                break;
+            }
+            let r = rect(x, strip.y, pill_w, 32.0);
+            let active = i == st.desks.shown;
+            let name = super::bar::desk_name(st, i);
+            if active {
+                ui.p.fill(r, 10.0, c.accent);
+            } else {
+                ui.plate(r, 10.0, c.card);
+            }
+            let s = ui.spot(r, &name, 10.0, Act::Desktop(i));
+            s.role = Role::Radio(active);
+            ui.center(&name, r.inset(8.0, 0.0), 12.0, if active { 600 } else { 500 }, if active { c.on_accent } else { c.dim });
+            x += pill_w + gap;
+        }
+        if can_close {
+            let cr = rect(x, strip.y, 32.0, 32.0);
+            ui.plate(cr, 10.0, c.card);
+            ui.icon_button(cr, g::CLOSE, tr("Close desktop"), Act::CloseDesktop);
+            x += 32.0 + gap;
+        }
+        let nr = rect(x, strip.y, new_w, 32.0);
+        ui.plate(nr, 10.0, c.card);
+        let _ = ui.spot(nr, tr("New desktop"), 10.0, Act::NewDesktop);
+        let mut inner = nr.inset(10.0, 0.0);
+        ui.p.icon(g::ADD, inner.cut_left(16.0), 12.0, c.text);
+        inner.cut_left(4.0);
+        ui.text(tr("New desktop"), inner, 12.0, 500, c.text);
+    }
     if !st.draft(Field::Filter).is_empty() {
         let mut f = a.cut_top(34.0);
         a.cut_top(6.0);

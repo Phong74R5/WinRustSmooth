@@ -772,6 +772,8 @@ pub struct State {
     /// The network that is forgotten if somebody says yes.
     pub wifi_forget: Option<String>,
     pub switch: Vec<isize>,
+    /// True when `What::Switcher` was opened as sticky Win+Tab Task View (with Virtual Desktops strip).
+    pub task_view: bool,
     /// The window under the pointer in the switcher.
     pub pointed: Option<isize>,
     pub monitor: isize,
@@ -960,6 +962,7 @@ impl State {
             wifi_open: None,
             wifi_forget: None,
             switch: vec![],
+            task_view: false,
             pointed: None,
             monitor: 0,
             main: 0,
