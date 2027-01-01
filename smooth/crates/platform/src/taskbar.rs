@@ -410,6 +410,25 @@ pub fn strip_rect(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
     }
 }
 
+/// The monitor work area left for maximised windows after reserving `deep` pixels along `edge`.
+pub fn work_rect_without_strip(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
+    let d = deep.max(0);
+    let mut r = RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h };
+    match edge {
+        Edge::Bottom => r.bottom = (r.bottom - d).max(r.top + 1),
+        Edge::Top => r.top = (r.top + d).min(r.bottom - 1),
+        Edge::Left => r.left = (r.left + d).min(r.right - 1),
+        Edge::Right => r.right = (r.right - d).max(r.left + 1),
+    }
+    r
+}
+
+fn set_work_area(mut rc: RECT) {
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut rc as *mut RECT as *mut _), SPIF_SENDCHANGE);
+    }
+}
+
 /// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
 pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: Edge, deep: i32) -> bool {
     let s = strip_rect(m, edge, deep);
@@ -464,39 +483,59 @@ impl Rooms {
 /// Reserves a strip along the screen edge, so maximised windows do not go under the bar.
 pub struct Strip {
     hwnd: isize,
+    /// Full monitor rectangle used to restore work area via `SPI_SETWORKAREA` when Explorer is absent.
+    full: Option<RECT>,
 }
 impl Strip {
     pub fn new(hwnd: isize, message: u32) -> Strip {
         ask(move || {
-            let mut d = data(crate::util::hwnd(hwnd));
-            d.uCallbackMessage = message;
-            unsafe { SHAppBarMessage(ABM_NEW, &mut d) };
+            if !explorer_bars().is_empty() {
+                let mut d = data(crate::util::hwnd(hwnd));
+                d.uCallbackMessage = message;
+                unsafe { SHAppBarMessage(ABM_NEW, &mut d) };
+            }
         });
-        Strip { hwnd }
+        Strip { hwnd, full: None }
     }
-    pub fn set(&self, m: &crate::util::Monitor, edge: Edge, deep: i32) {
+    pub fn set(&mut self, m: &crate::util::Monitor, edge: Edge, deep: i32) {
+        let full = RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h };
+        let work = work_rect_without_strip(m, edge, deep);
         let rc = strip_rect(m, edge, deep);
-        let edge = match edge {
+        let uedge = match edge {
             Edge::Bottom => ABE_BOTTOM,
             Edge::Top => ABE_TOP,
             Edge::Left => ABE_LEFT,
             Edge::Right => ABE_RIGHT,
         };
+        self.full = Some(full);
         let hwnd = self.hwnd;
         ask(move || {
-            let mut d = data(crate::util::hwnd(hwnd));
-            d.uEdge = edge;
-            d.rc = rc;
-            // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
-            unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
+            if explorer_bars().is_empty() {
+                set_work_area(work);
+            } else {
+                let mut d = data(crate::util::hwnd(hwnd));
+                d.uEdge = uedge;
+                d.rc = rc;
+                // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
+                if unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) } == 0 {
+                    set_work_area(work);
+                }
+            }
         });
     }
 }
 impl Drop for Strip {
     fn drop(&mut self) {
         let h = self.hwnd;
+        let full = self.full.take();
         ask(move || {
-            unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(crate::util::hwnd(h))) };
+            if explorer_bars().is_empty() {
+                if let Some(full) = full {
+                    set_work_area(full);
+                }
+            } else {
+                unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(crate::util::hwnd(h))) };
+            }
         });
     }
 }
@@ -578,6 +617,9 @@ mod tests {
         ] {
             let r = strip_rect(&m, edge, 60);
             assert_eq!((r.left, r.top, r.right, r.bottom), strip, "{edge:?}");
+            let w = work_rect_without_strip(&m, edge, 60);
+            assert_eq!((w.left, w.top, w.right, w.bottom), exact, "{edge:?}");
+            assert!(!strip_uncovered((w.left, w.top, w.right, w.bottom), &m, edge, 60), "{edge:?}");
             assert_eq!([all, exact, more].map(|w| strip_uncovered(w, &m, edge, 60)), [true, false, false], "{edge:?}");
             assert!(!strip_uncovered(all, &m, edge, 0), "nothing was asked for");
             // What somebody else takes at another edge does not count.
