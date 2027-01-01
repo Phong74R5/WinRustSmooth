@@ -784,7 +784,13 @@ if ($EnableZeroExplorer -eq 1) {
         if ($ready) {
             Start-Sleep -Milliseconds 600
             Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-            Write-Log "Live handoff succeeded: smooth + rust-explorer + rs-shell active; explorer.exe stopped."
+            Start-Sleep -Milliseconds 400
+            # Start ShellAppRuntime under normal user token right after explorer stops (required for Win+Shift+S Snipping Tool overlay & Store apps)
+            $appRuntime = Join-Path $env:SystemRoot "System32\ShellAppRuntime.exe"
+            if ((Test-Path -LiteralPath $appRuntime) -and -not (Get-Process -Name ShellAppRuntime -ErrorAction SilentlyContinue)) {
+                Run-AsInteractiveUserOnce -Account $target.Account -Execute $appRuntime
+            }
+            Write-Log "Live handoff succeeded: smooth + rust-explorer + rs-shell + ShellAppRuntime active; explorer.exe stopped."
         } else {
             Write-Log "WARN: Live handoff timed out waiting for smooth/rust-explorer; explorer.exe kept alive until next sign-in."
         }
@@ -797,8 +803,8 @@ exit 0
 # SIG # Begin signature block
 # MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCnRxHVQJyThwpm
-# AEUybJ2iK370QWeCsZGwOe7TAxLthaCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBp8oarqa3mAtkm
+# sPCIL30pJ1AIznUzd5J0VMvJ3Z2CzKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
 # iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
 # dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
 # NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
@@ -824,14 +830,14 @@ exit 0
 # PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
 # fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
 # MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBTbajmKA5rOs2H
-# 96zg/FG9hSYPmwq8ByqkMDuVAHQiazANBgkqhkiG9w0BAQEFAASCAYBfBdkSqQYu
-# Ji8cHa5u7S9ArC5OzDfVZExN5/INQMrKDPZMsZ+IiWQk8PPTZqoHTp1mOpddRwoi
-# lyR7KrbQq+v4OBOGyjpjiuVwfuCLtZ9yP6bHB7dyk8ycLv0sn2p2KHnkptfYRmHt
-# MhOIPHn0f1kdkmiTPTh4yakWyBhLaBREJ4++22yKQ1xQhSgvtiY1mFFIjpT1SRFe
-# 8EN8PlalrXzTkXzHqasl4/kbxFus0IvIFJEtZNbl+rUvap8zPcNOT3TIMiI0KPBw
-# mlEQrWg5e1gbUeiu6mvRj1y/8t6ob9mpPiAEMk9haLBO6KEMWCl42f0WN7K+zKSm
-# NB9Wu35yIRLYTq62KbdIBhj2pz66OnfLXE73HJPZD/TeAcM+foLt6SYCJNcjvVYH
-# rpa4jqj3nhHq7mzFrJesoiYbMQy1tspebbVWMRNzYnYzQwHy4XdVxDJzwZPbfYp7
-# ytWyjK9ZTrzznJ2fel0ChM20fwL4FMY1mTyCbIcdzylb75/8SczSMUU=
+# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBxzkgemg81StYf
+# +zEaxkonYxGDxvTaXh+wOZZPdTO+RTANBgkqhkiG9w0BAQEFAASCAYCDHDcqwZ5J
+# Hs6fZ6x+t/rKeDPIlquz6sYVDQLGrFPJwgV90pHY0G3rglHREP69neH79LMj9U0i
+# t2qTdCPhTQEhv7eStkyQWgErIjPjIlEM8Q+nQfKaM4O04/L9T8P5pBzJbbMg0S1e
+# WBlRdQsW8mRjVlwrAvx5BRARd+Y1dnFhdhbL7h+iV2SJbfIXZvwT4nCG/B3zpRd+
+# O/k8/mN6WhxdUdieuNaDB9eUQcz0fvtB6pLnP3JBTLz0oiF5GveQlZu3h27F2Tg8
+# mz0id67Ritei2KOQfmW++Ly3mERwkQOsWiKa+wXjbQPmqFebvWE9X7P7xF9bbF3k
+# doMGKVaC3mAECa9SpSawvSp4zmQ6CVR9YX8+YI9sf039LUnojWaqswaUB8zs6G96
+# 4ji1UKGoNaxMcbat1dZtCK13vqRc0CTw9cAvFJDegrvw7I8Cty2iO8hD7W4Csvid
+# xgr8O9LQWW+gF+VQjagho25oSzrm2vQ8Q4U94Zx2NFB16mJEfB5onGk=
 # SIG # End signature block

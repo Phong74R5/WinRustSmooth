@@ -287,6 +287,7 @@ pub(crate) fn hotkey_loop() {
 /// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
 pub(crate) fn supervise() {
     let (mut bar, mut misses, mut missing, mut desk_try) = (Restarts::new(Instant::now()), 0, None, Instant::now() - Duration::from_secs(10));
+    let mut app_rt_try = Instant::now() - Duration::from_secs(10);
     let mut last_desk: HWND = ptr::null_mut();
     let mut had_explorer = !winrust_common::proc::pids("explorer.exe").is_empty();
     loop {
@@ -298,8 +299,14 @@ pub(crate) fn supervise() {
         }
         let has_explorer = !winrust_common::proc::pids("explorer.exe").is_empty();
         if had_explorer && !has_explorer {
-            // Explorer just exited (e.g. live MSI handoff): re-apply BMP wallpaper so desktop never stays black.
+            // Explorer just exited (e.g. live MSI handoff): start ShellAppRuntime (needed for Win+Shift+S / Store apps)
+            // and re-apply BMP wallpaper so desktop never stays black.
+            start_app_runtime();
+            app_rt_try = Instant::now();
             thread::spawn(set_wallpaper);
+        } else if !has_explorer && app_rt_try.elapsed() >= Duration::from_secs(5) {
+            app_rt_try = Instant::now();
+            start_app_runtime();
         }
         had_explorer = has_explorer;
         if using_smooth() && cur_desk.is_null() && desk_try.elapsed() >= Duration::from_secs(5) {

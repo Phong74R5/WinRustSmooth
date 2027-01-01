@@ -11,7 +11,7 @@
 param(
     [switch]$Rebuild,
     [switch]$SkipSign,
-    [string]$Version = "1.0.3",
+    [string]$Version = "1.0.4",
     [string]$UpdateRepo = "",
     [string]$CertSubject = "CN=WinRustSmooth Local Code Signing"
 )

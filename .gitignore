@@ -1,8 +1,8 @@
-# Build & packaging outputs
+# Build & packaging outputs (anchored at repo root so WinRust/tools/ and WinRust/src/install/tools/ stay tracked!)
 **/target/
-dist/
-tools/
-backup-before-clean/
+/dist/
+/tools/
+/backup-before-clean/
 *.msi
 *.wixobj
 *.wixpdb
