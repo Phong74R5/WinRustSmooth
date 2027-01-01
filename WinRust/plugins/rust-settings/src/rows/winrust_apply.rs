@@ -104,23 +104,33 @@ pub(crate) fn run_winrust_apply(version: String) {
 
     std::thread::spawn(move || {
         let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let self_exe = winrust_common::install::self_exe();
-        let upd_exe = winrust_common::install::updater_exe();
-        let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
-        let mut code = run_elevated_hidden(&primary, &args);
         let mut used_legacy = false;
-        // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
-        if code == Ok(2) {
-            if upd_exe.is_file() && upd_exe != primary {
-                code = run_elevated_hidden(&upd_exe, &args);
-            } else if self_exe.is_file() {
-                used_legacy = true;
-                code = run_elevated_hidden(&self_exe, "autoupdate");
-                if code == Ok(0) {
-                    code = run_elevated_hidden(&self_exe, "autoupdate");
+        let code = if let Some(script) = winrust_common::install::suite_updater_script() {
+            let ps = std::path::PathBuf::from(winrust_common::launch::system_program(r"WindowsPowerShell\v1.0\powershell.exe"));
+            let ps_args = format!(
+                "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\" -Auto",
+                script.display()
+            );
+            run_elevated_hidden(&ps, &ps_args)
+        } else {
+            let self_exe = winrust_common::install::self_exe();
+            let upd_exe = winrust_common::install::updater_exe();
+            let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
+            let mut c = run_elevated_hidden(&primary, &args);
+            // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
+            if c == Ok(2) {
+                if upd_exe.is_file() && upd_exe != primary {
+                    c = run_elevated_hidden(&upd_exe, &args);
+                } else if self_exe.is_file() {
+                    used_legacy = true;
+                    c = run_elevated_hidden(&self_exe, "autoupdate");
+                    if c == Ok(0) {
+                        c = run_elevated_hidden(&self_exe, "autoupdate");
+                    }
                 }
             }
-        }
+            c
+        };
         done.store(true, std::sync::atomic::Ordering::Relaxed);
 
         let now_ver = winrust_common::install::installed_version().unwrap_or_default();

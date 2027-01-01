@@ -154,11 +154,17 @@ pub(crate) fn check_winrust_unelevated() {
 
 pub(crate) fn winrust_update_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
-    let dev_mode = winrust_common::install::update_channel() == winrust_common::install::UpdateChannel::Developer;
+    let suite_repo = winrust_common::install::suite_repo();
+    let is_suite = suite_repo.is_some();
+    let dev_mode = !is_suite && winrust_common::install::update_channel() == winrust_common::install::UpdateChannel::Developer;
     let dev_st = super::winrust_channel::current_dev_ui();
-    let pending = winrust_common::install::plugins_refresh_pending();
+    let pending = !is_suite && winrust_common::install::plugins_refresh_pending();
     let st = current_wr_state();
-    let statuses = winrust_common::install::component_statuses(if dev_mode { None } else { st.latest.as_deref() });
+    let statuses = if is_suite {
+        winrust_common::install::suite_component_statuses(st.latest.as_deref())
+    } else {
+        winrust_common::install::component_statuses(if dev_mode { None } else { st.latest.as_deref() })
+    };
     let stale_count = statuses.iter().filter(|(_, _, cs)| *cs == winrust_common::install::CompState::RestartNeeded).count();
 
     let status = if dev_mode {
@@ -190,30 +196,39 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
     } else {
         Row::Info(t!("Установленная версия", "Installed version", ar: "الإصدار المثبّت", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", cs: "Nainstalovaná verze", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja").into(), winrust_version())
     };
-    let mut rows = if dev_mode {
+    let mut rows = if dev_mode && !is_suite {
         super::winrust_dev_install::developer_section_rows(&dev_st, pending, installed_row)
     } else {
         let mut r = vec![
-            head("WinRust"),
+            head(if is_suite { "WinRustSmooth" } else { "WinRust" }),
             installed_row,
             Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", de: "Status", fr: "État", tr: "Durum", tw: "狀態", ko: "상태", uk: "Стан", pl: "Stan").into(), status),
         ];
+        if let Some(repo) = &suite_repo {
+            r.push(Row::Info("GitHub Releases".into(), repo.clone()));
+        }
         if let Some(label) = &st.prog_label {
             r.push(Row::Progress(label.clone(), st.prog_pct));
         }
-        r.push(Row::Switch(
-            t!("Автообновление (при запуске и раз в час при сети)", "Auto-update (at boot and hourly when online)", ar: "التحديث التلقائي (عند بدء التشغيل وكل ساعة عند الاتصال)", ja: "自動更新 (起動時とオンライン時に1時間ごと)", pt: "Atualização automática (ao iniciar e a cada hora online)", zh: "自动更新（启动时及联网后每小时）", es: "Actualización automática (al iniciar y cada hora con conexión)", de: "Auto-Update (beim Start und stündlich bei Verbindung)", fr: "Mise à jour auto (au démarrage et toutes les heures en ligne)", tr: "Otomatik güncelleme (açılışta ve çevrimiçiyken saatlik)", tw: "自動更新（開機時及連線後每小時）", ko: "자동 업데이트 (부팅 시 및 온라인 상태일 때 매시간)", uk: "Автооновлення (під час запуску та щогодини за наявності мережі)", pl: "Automatyczne aktualizacje (przy starcie i co godzinę online)").into(),
-            winrust_autoupdate_on,
-            Op::WinRustAutoUpdate,
-        ));
-        r.push(Row::Switch(
-            t!("Только уведомлять (спрашивать перед установкой)", "Notify only (ask before installing)", ar: "الإعلام فقط (السؤال قبل التثبيت)", ja: "通知のみ (インストール前に確認)", pt: "Apenas notificar (perguntar antes de instalar)", zh: "仅通知（安装前询问）", es: "Solo notificar (preguntar antes de instalar)", de: "Nur benachrichtigen (vor Installation fragen)", fr: "Notifier seulement (demander avant d’installer)", tr: "Yalnızca bildir (yüklemeden önce sor)", tw: "僅通知（安裝前詢問）", ko: "알림만 표시 (설치 전 확인)", uk: "Лише сповіщати (питати перед встановленням)", pl: "Tylko powiadamiaj (pytaj przed instalacją)").into(),
-            winrust_notify_only_on,
-            Op::WinRustNotifyOnly,
-        ));
+        if !is_suite {
+            r.push(Row::Switch(
+                t!("Автообновление (при запуске и раз в час при сети)", "Auto-update (at boot and hourly when online)", ar: "التحديث التلقائي (عند بدء التشغيل وكل ساعة عند الاتصال)", ja: "自動更新 (起動時とオンライン時に1時間ごと)", pt: "Atualização automática (ao iniciar e a cada hora online)", zh: "自动更新（启动时及联网后每小时）", es: "Actualización automática (al iniciar y cada hora con conexión)", de: "Auto-Update (beim Start und stündlich bei Verbindung)", fr: "Mise à jour auto (au démarrage et toutes les heures en ligne)", tr: "Otomatik güncelleme (açılışta ve çevrimiçiyken saatlik)", tw: "自動更新（開機時及連線後每小時）", ko: "자동 업데이트 (부팅 시 및 온라인 상태일 때 매시간)", uk: "Автооновлення (під час запуску та щогодини за наявності мережі)", pl: "Automatyczne aktualizacje (przy starcie i co godzinę online)").into(),
+                winrust_autoupdate_on,
+                Op::WinRustAutoUpdate,
+            ));
+            r.push(Row::Switch(
+                t!("Только уведомлять (спрашивать перед установкой)", "Notify only (ask before installing)", ar: "الإعلام فقط (السؤال قبل التثبيت)", ja: "通知のみ (インストール前に確認)", pt: "Apenas notificar (perguntar antes de instalar)", zh: "仅通知（安装前询问）", es: "Solo notificar (preguntar antes de instalar)", de: "Nur benachrichtigen (vor Installation fragen)", fr: "Notifier seulement (demander avant d’installer)", tr: "Yalnızca bildir (yüklemeden önce sor)", tw: "僅通知（安裝前詢問）", ko: "알림만 표시 (설치 전 확인)", uk: "Лише сповіщати (питати перед встановленням)", pl: "Tylko powiadamiaj (pytaj przed instalacją)").into(),
+                winrust_notify_only_on,
+                Op::WinRustNotifyOnly,
+            ));
+        }
         if !st.busy && !super::winrust_channel_io::channel_op_busy() {
             r.push(Row::Item(
-                t!("Проверить обновления WinRust", "Check for WinRust updates", ar: "التحقق من تحديثات WinRust", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인", uk: "Перевірити оновлення WinRust", pl: "Sprawdź aktualizacje WinRust").into(),
+                if is_suite {
+                    "Check for WinRustSmooth updates".into()
+                } else {
+                    t!("Проверить обновления WinRust", "Check for WinRust updates", ar: "التحقق من تحديثات WinRust", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인", uk: "Перевірити оновлення WinRust", pl: "Sprawdź aktualizacje WinRust").into()
+                },
                 String::new(),
                 Cmd::WinRustUpdate,
             ));
@@ -270,7 +285,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
             }
         }
     }
-    if !dev_mode {
+    if !dev_mode && !is_suite {
         rows.extend(super::winrust_channel_io::winrust_dev_rows());
     }
     rows

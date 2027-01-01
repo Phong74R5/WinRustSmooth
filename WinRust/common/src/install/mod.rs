@@ -61,6 +61,68 @@ pub use updates::{
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
 pub const ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust";
 
+/// Unified WinRustSmooth suite metadata key (`Version`, `InstallDir`).
+pub const SUITE_KEY: &str = r"HKLM\SOFTWARE\WinRustSmooth";
+
+/// Extracts a plain JSON string value for `"key": "value"` (ASCII/UTF-8 without nested escapes).
+pub fn parse_json_string_field(json: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let idx = json.find(&needle)?;
+    let after_key = json[idx + needle.len()..].trim_start();
+    let after_colon = after_key.strip_prefix(':')?.trim_start();
+    let rest = after_colon.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => out.push(chars.next()?),
+            _ => out.push(c),
+        }
+    }
+    None
+}
+
+/// Returns the WinRustSmooth install folder when `update-source.json` exists beside the current exe or under `%ProgramFiles%\WinRustSmooth`.
+pub fn suite_dir() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            if parent.join("update-source.json").is_file() {
+                return Some(parent.to_path_buf());
+            }
+        }
+    }
+    let pf_suite = PathBuf::from(crate::launch::program_files_dir()).join("WinRustSmooth");
+    pf_suite.join("update-source.json").is_file().then_some(pf_suite)
+}
+
+/// Validates and returns `"owner/repo"` from `update-source.json` when running inside WinRustSmooth.
+pub fn parse_suite_repo(json: &str) -> Option<String> {
+    let repo = parse_json_string_field(json, "repo")?;
+    let repo = repo.trim();
+    let (owner, name) = repo.split_once('/')?;
+    let valid_part = |s: &str| {
+        !s.is_empty()
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    if owner == "YOUR_GITHUB_USER" || !valid_part(owner) || !valid_part(name) {
+        return None;
+    }
+    Some(format!("{owner}/{name}"))
+}
+
+/// Returns the configured GitHub `"owner/repo"` for WinRustSmooth updates, or `None` for standalone WinRust.
+pub fn suite_repo() -> Option<String> {
+    let text = fs::read_to_string(suite_dir()?.join("update-source.json")).ok()?;
+    parse_suite_repo(&text)
+}
+
+/// Returns `scripts\Update-WinRustSmooth.ps1` inside the WinRustSmooth suite directory when present.
+pub fn suite_updater_script() -> Option<PathBuf> {
+    let p = suite_dir()?.join("scripts").join("Update-WinRustSmooth.ps1");
+    p.is_file().then_some(p)
+}
+
 /// `%ProgramFiles%\WinRust`, where the installed `WinRust.exe` and its update markers live.
 pub fn home() -> PathBuf {
     PathBuf::from(crate::launch::program_files_dir()).join("WinRust")
@@ -115,8 +177,17 @@ fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> O
     Some(if v.starts_with('v') { v.to_string() } else { format!("v{v}") })
 }
 
-/// The installed WinRust version: `version.txt` first, falling back to the HKLM Uninstall `DisplayVersion` value.
+/// The installed WinRust (or unified WinRustSmooth) version: suite registry first when in WinRustSmooth,
+/// then `version.txt`, falling back to the HKLM Uninstall `DisplayVersion` value.
 pub fn installed_version() -> Option<String> {
+    if suite_dir().is_some() {
+        if let Some(v) = crate::reg::get_text(SUITE_KEY, "Version") {
+            let v = v.trim();
+            if !v.is_empty() {
+                return Some(if v.starts_with(['v', 'V']) { format!("v{}", &v[1..]) } else { format!("v{v}") });
+            }
+        }
+    }
     let arp = crate::reg::get_text(ARP_KEY, "DisplayVersion");
     installed_version_in(&home(), arp.as_deref())
 }
@@ -199,6 +270,10 @@ pub fn component_label(id: &str) -> &'static str {
         "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін.", pl: "Notatnik, Kalkulator i inne"),
         "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве", pl: "Wyłączanie zbędnych funkcji"),
         "purge" => t!("Удалить приложения", "Purge", ar: "التطهير", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми", pl: "Usuwanie aplikacji"),
+        "smooth" => "Smooth Topbar",
+        "rs-shell" => "WinRust Shell",
+        "rs-unikey" => "WinRust UniKey",
+        "rs-snip" => "WinRust Snip",
         _ => "WinRust",
     }
 }
@@ -232,6 +307,38 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
 pub fn installed_components() -> Vec<(&'static str, &'static str)> {
     let pf = PathBuf::from(crate::launch::program_files_dir());
     installed_components_in(&pf)
+}
+
+/// Returns `(id, label, state)` for every installed WinRustSmooth suite component when `suite_dir()` exists.
+pub fn suite_component_statuses(latest_available: Option<&str>) -> Vec<(&'static str, &'static str, CompState)> {
+    let Some(dir) = suite_dir() else {
+        return Vec::new();
+    };
+    let state = if latest_available.is_some() {
+        CompState::UpdateAvailable
+    } else {
+        CompState::UpToDate
+    };
+    let suite_checks: &[(&str, &str)] = &[
+        ("smooth", "smooth.exe"),
+        ("rs-shell", "rs-shell.exe"),
+        ("rust-explorer", "rust-explorer.exe"),
+        ("rust-search", "rs.exe"),
+        ("rtaskmgr-win32", "rtaskmgr-win32.exe"),
+        ("rust-settings", "rust-settings.exe"),
+        ("rust-shortcuts", "rust-shortcuts.exe"),
+        ("photoview", "photoview.exe"),
+        ("wiztree", "wiztree.exe"),
+        ("wintools", "wintools.exe"),
+        ("debloat", "debloat.exe"),
+        ("rs-unikey", "rs-unikey.exe"),
+        ("rs-snip", "rs-snip.exe"),
+    ];
+    suite_checks
+        .iter()
+        .filter(|(_, exe)| dir.join(exe).is_file())
+        .map(|(id, _)| (*id, component_label(id), state))
+        .collect()
 }
 
 /// `Some(enabled)` when `WinRust.exe` is installed under `%ProgramFiles%\WinRust`, or `None` when not installed.
@@ -431,5 +538,26 @@ mod tests {
         assert!(!autoupdate_enabled_for(false, None));
         assert!(!autoupdate_enabled_for(false, Some(1)));
         assert!(!autoupdate_enabled_for(false, Some(0)));
+    }
+
+    #[test]
+    fn suite_repo_and_github_release_tag_parsing() {
+        assert_eq!(
+            parse_suite_repo(r#"{"repo": "Phong74R5/WinRustSmooth", "channel": "stable"}"#).as_deref(),
+            Some("Phong74R5/WinRustSmooth")
+        );
+        assert_eq!(parse_suite_repo(r#"{"repo": "YOUR_GITHUB_USER/WinRustSmooth"}"#), None);
+        assert_eq!(parse_suite_repo(r#"{"repo": "bad/repo/extra"}"#), None);
+        assert_eq!(parse_suite_repo(r#"{"repo": "bad/repo;rm"}"#), None);
+
+        assert_eq!(
+            updates::parse_github_release_tag(r#"{"id": 1, "tag_name": "v1.0.7", "draft": false}"#).as_deref(),
+            Some("v1.0.7")
+        );
+        assert_eq!(
+            updates::parse_github_release_tag(r#"{"tag_name": "1.2.0"}"#).as_deref(),
+            Some("v1.2.0")
+        );
+        assert_eq!(updates::parse_github_release_tag(r#"{"tag_name": "v1.0.7 --bad"}"#), None);
     }
 }

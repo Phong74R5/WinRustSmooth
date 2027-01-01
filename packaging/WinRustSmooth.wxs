@@ -4,7 +4,7 @@
 
   <?define ProductName = "WinRustSmooth" ?>
   <?ifndef ProductVersion ?>
-    <?define ProductVersion = "1.0.6" ?>
+    <?define ProductVersion = "1.0.7" ?>
   <?endif?>
   <?define Manufacturer = "WinRustSmooth (Smooth + WinRust)" ?>
   <?define UpgradeCode = "9E7A2C41-5D3B-4B8F-9A61-3F8C2E14D702" ?>

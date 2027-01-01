@@ -230,10 +230,48 @@ fn parse_manifest_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<
     parse_manifest_version(body).ok_or_else(|| friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }))
 }
 
-/// Fetches the latest Stable release version from `manifest.txt` over stdout (no temp files or state writes).
+/// Extracts and validates `"tag_name"` (e.g. `"v1.0.7"`) from a GitHub Releases API JSON response.
+pub fn parse_github_release_tag(body: &str) -> Option<String> {
+    let raw = super::parse_json_string_field(body, "tag_name")?;
+    let trimmed = raw.trim();
+    parse_ver(trimmed)?;
+    Some(match trimmed.strip_prefix(['v', 'V']) {
+        Some(rest) => format!("v{rest}"),
+        None => format!("v{trimmed}"),
+    })
+}
+
+fn parse_github_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<String, String> {
+    let (body, code) = stdout.rsplit_once("\n__HTTP__").map_or((stdout, 0), |(b, c)| (b, c.trim().parse::<u16>().unwrap_or(0)));
+    if code == 429 || code == 403 { return Err(friendly_update_error(&format!("GitHub HTTP {code} rate limit"))); }
+    if code == 404 { return Err(friendly_update_error("HTTP 404")); }
+    if code >= 500 { return Err(friendly_update_error(&format!("HTTP {code}"))); }
+    if !ok || (code != 0 && code >= 400) {
+        let msg = if !stderr.trim().is_empty() { stderr.trim().to_string() } else { format!("HTTP {code} {body}") };
+        return Err(friendly_update_error(&msg));
+    }
+    parse_github_release_tag(body).ok_or_else(|| friendly_update_error("invalid release response"))
+}
+
+/// Fetches the latest Stable release version from GitHub Releases (WinRustSmooth `update-source.json` when present,
+/// otherwise upstream `manifest.txt`) over stdout without writing temp files.
 pub fn latest_stable_version() -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     if !RELEASES_FIT_CPU { return Err(no_release_for_cpu()); }
+    if let Some(repo) = super::suite_repo() {
+        let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+        let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
+            .args([
+                "-sSL", "--retry", "1", "--max-time", "15",
+                "-H", "User-Agent: WinRustSmooth-Updater",
+                "-H", "Accept: application/vnd.github+json",
+                "-w", "\n__HTTP__%{http_code}",
+                &url,
+            ])
+            .args(crate::proxy::curl_args())
+            .creation_flags(0x0800_0000).output().map_err(|e| friendly_update_error(&e.to_string()))?;
+        return parse_github_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr));
+    }
     let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
     let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
         .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])

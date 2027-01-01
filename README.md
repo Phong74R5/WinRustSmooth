@@ -16,7 +16,7 @@ Một bộ Windows Shell siêu nhẹ viết hoàn toàn bằng **Rust**, kết h
 - **WinRust Snip (`rs-snip.exe`, ~140 KB):** Chụp màn hình siêu tốc (~25 ms, thay thế WinUI 3 Snipping Tool chậm) ngay khi bấm `Win+Shift+S` (kéo chọn vùng / click chọn cửa sổ / toàn màn hình, tự copy vào Clipboard và lưu PNG vào `Pictures\Screenshots` để hiện Screenshot Pill của Smooth).
 - **WinRust UniKey (`rs-unikey.exe`, ~170 KB):** Bộ gõ tiếng Việt native bằng Rust (Telex & VNI, bỏ dấu Mới/Cũ, tự khôi phục từ tiếng Anh, `Ctrl+Shift` / `Alt+Z`), chạy quyền Admin khi đăng nhập nên gõ được cả trên app thường lẫn cửa sổ Admin.
 - **Tùy chọn gỡ Microsoft OneDrive (mặc định tắt):** Có thể tích chọn ngay trong MSI nếu không dùng OneDrive (không xóa file dữ liệu trong `%USERPROFILE%\OneDrive`).
-- **Cập nhật từ xa qua GitHub Releases:** Start Menu -> **Check for WinRustSmooth Updates** (tự tải `.msi` mới, kiểm tra SHA-256, nâng cấp đè giữ nguyên mọi cài đặt người dùng).
+- **Cập nhật trực tiếp trong WinRust Settings (`Win+I` -> WinRust Updates) & Start Menu:** Tự kiểm tra bản mới trên GitHub Releases (`Phong74R5/WinRustSmooth`), tải `.msi`, xác thực SHA-256 và nâng cấp đè giữ nguyên mọi cài đặt người dùng.
 - **Gỡ cài đặt hoàn nguyên 100%:** Gỡ trong **Installed Apps** hoặc chạy Start Menu -> **Restore Windows Explorer** để trả về Windows Explorer và mọi công cụ mặc định.
 
 ## Cài đặt nhanh
@@ -24,7 +24,7 @@ Một bộ Windows Shell siêu nhẹ viết hoàn toàn bằng **Rust**, kết h
 2. Nhấp đúp file `.msi`, chọn các tính năng mong muốn (mặc định bật đầy đủ, riêng *Remove OneDrive* mặc định bỏ tích) rồi bấm **Install** và xác nhận UAC.
 3. Cài im lặng bằng dòng lệnh (PowerShell Admin):
    ```powershell
-   msiexec /i WinRustSmooth-Setup-1.0.6-x64.msi /qn
+   msiexec /i WinRustSmooth-Setup-1.0.7-x64.msi /qn
    # Tùy chọn thêm: REMOVE_ONEDRIVE=1 OVERWRITE_PRESETS=1
    ```
 

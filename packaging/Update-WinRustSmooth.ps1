@@ -13,6 +13,7 @@ param(
     [string]$ConfigPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "update-source.json"),
     [switch]$CheckOnly,
     [switch]$Silent,
+    [switch]$Auto,
     [switch]$Force
 )
 
@@ -100,16 +101,26 @@ if ($sumAsset) {
 
 # 6. Launch Windows Installer (MajorUpgrade preserves all user settings)
 $msiArgs = @("/i", "`"$msiOut`"")
-if ($Silent) { $msiArgs += "/qn" }
+if ($Silent) {
+    $msiArgs += "/qn"
+} elseif ($Auto) {
+    # Basic progress bar UI (zero extra Next/Next clicks, invoked from WinRust Settings -> WinRust Updates)
+    $msiArgs += "/qb"
+}
 Write-Host "Launching installer..."
-Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs
-exit 0
+if ($Silent -or $Auto) {
+    $p = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -PassThru -Wait
+    exit $p.ExitCode
+} else {
+    Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs
+    exit 0
+}
 
 # SIG # Begin signature block
 # MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDbmHvMXjFluWDD
-# qEZkFSxNfS2b9BC8FsE8+a3xX0L/D6CCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBT75mPMlGuTGOu
+# RSQXAM/gjaBmyqTp6XAcl98QCjoRr6CCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
 # iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
 # dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
 # NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
@@ -135,14 +146,14 @@ exit 0
 # PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
 # fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
 # MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBz3r6mpFVDnnhh
-# bdVqgDF2gFKd8UEfANPJEMUxgQU0cjANBgkqhkiG9w0BAQEFAASCAYBOpqzbQJAQ
-# d52reUBEi6AXETdwfYSGzobyeXNcimDpCBr36uVpVDqkXD+DcgdAhQKc0xXjGX/F
-# A/LQdoA0HblWudM7ZuZNjKG5inMk15xvlwvLcvblWz1GjxrkHnZDWn5OsfUgWPDC
-# fJ07LbOK4r/lumjXO/CH985lGsegLIz4+eUf+lfkeNLl+tnMpKTqq4L04r5Cqvlq
-# mEse6AunC599wYHoZcGJd3YVB0b0H0lHJqcUi6X4uAhN92JeDFACJXdYdKiBXTGi
-# CdRmoX3k1EmGYHAhGQ0RKL19X392yHG73IQ/a3mA1/XEseG1F3jTsc0SiZy67voM
-# JnMdNFHq4Zbe9vC8IG6ubemUEsIuBGOLPXDi1vUyOV21eKD9izeWQ8TimZ0nSdbS
-# Lb3T6Rb+ebg5v54ZgIRfsIyi3ghnobXb/2xKBHV5SJnXbS3p0hlo93tCNrTlqyyi
-# 0KQfHnWGLAn/XjqhGRb5Mj9Wsm9dpOEV/v3G7g3nfrrWNBM23DSpHVM=
+# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBEajgEho1zFksf
+# //8JJWR2sl4E3fMM7ymh80mIQ40y2DANBgkqhkiG9w0BAQEFAASCAYADiZN4KoiN
+# 6OgHYlE6AoGgF3QEDOc1TrWZ/bf1mU1Yb63mLnYei2BTIILLEjQgQxUmhrC9BWyQ
+# hiEMu3KOYq7OjUCTBwQ3QyyL8GVADzYJQ+Vehqa5aLfyT0HfDpCtuSg/SjMfYNQ7
+# HfM1D/K2+JmvTXs1eNCfoXxmWM0e8QYzHZ0JKCyTsr+OdyCIBAI4vczaTiwuge3L
+# nCZ8bTQq2bKjwGNQOKB088uqKAuWz0gWtkQMn+vkEkJJjiGzThGplQDdjtjSUAIE
+# jCV0fnJjkqyGx4we39AG9am7j2e9p9vmwHOD3ZXyNTIi6QaQIOpHpkg7sa+Y3YEw
+# Mzax0Q5E8iKWGJyFpts3GH0WehV4CxVrx62oXw9ovxZIb0toykgDztxTjOOJJGBR
+# DqSOdUnAJZgsS0fbiHjLMrjguSceVfUciJmw22fTfvjUn6M9cl3Trs0NXYL6wZOz
+# 3HiKKTKGk/yke/nQwItydqsgZWbh0eQ5YsEirIUVosDZkMa1KUhFfjI=
 # SIG # End signature block
