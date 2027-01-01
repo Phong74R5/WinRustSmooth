@@ -241,7 +241,28 @@ pub fn parse_github_release_tag(body: &str) -> Option<String> {
     })
 }
 
-fn parse_github_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<String, String> {
+/// Extracts and validates the release tag from an HTTP 301/302 `Location: .../releases/tag/v1.0.8` header
+/// (avoids `api.github.com`'s strict 60 req/hr anonymous IP rate limit).
+pub fn parse_github_redirect_tag(headers: &str) -> Option<String> {
+    for line in headers.lines() {
+        let trimmed = line.trim();
+        let Some((k, v)) = trimmed.split_once(':') else { continue };
+        if !k.trim().eq_ignore_ascii_case("location") {
+            continue;
+        }
+        let loc = v.trim();
+        let Some((_, tail)) = loc.rsplit_once("/releases/tag/") else { continue };
+        let tag = tail.split(['?', '#', '/']).next()?.trim();
+        parse_ver(tag)?;
+        return Some(match tag.strip_prefix(['v', 'V']) {
+            Some(rest) => format!("v{rest}"),
+            None => format!("v{tag}"),
+        });
+    }
+    None
+}
+
+fn parse_github_redirect_response(ok: bool, stdout: &str, stderr: &str) -> Result<String, String> {
     let (body, code) = stdout.rsplit_once("\n__HTTP__").map_or((stdout, 0), |(b, c)| (b, c.trim().parse::<u16>().unwrap_or(0)));
     if code == 429 || code == 403 { return Err(friendly_update_error(&format!("GitHub HTTP {code} rate limit"))); }
     if code == 404 { return Err(friendly_update_error("HTTP 404")); }
@@ -250,27 +271,25 @@ fn parse_github_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<St
         let msg = if !stderr.trim().is_empty() { stderr.trim().to_string() } else { format!("HTTP {code} {body}") };
         return Err(friendly_update_error(&msg));
     }
-    parse_github_release_tag(body).ok_or_else(|| friendly_update_error("invalid release response"))
+    parse_github_redirect_tag(body).ok_or_else(|| friendly_update_error("invalid release redirect response"))
 }
 
-/// Fetches the latest Stable release version from GitHub Releases (WinRustSmooth `update-source.json` when present,
-/// otherwise upstream `manifest.txt`) over stdout without writing temp files.
+/// Fetches the latest Stable release version from GitHub Releases (WinRustSmooth `update-source.json` via
+/// zero-rate-limit `/releases/latest` redirect when present, otherwise upstream `manifest.txt`).
 pub fn latest_stable_version() -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     if !RELEASES_FIT_CPU { return Err(no_release_for_cpu()); }
     if let Some(repo) = super::suite_repo() {
-        let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+        let url = format!("https://github.com/{repo}/releases/latest");
         let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
             .args([
-                "-sSL", "--retry", "1", "--max-time", "15",
-                "-H", "User-Agent: WinRustSmooth-Updater",
-                "-H", "Accept: application/vnd.github+json",
+                "-sSI", "--retry", "1", "--max-time", "15",
                 "-w", "\n__HTTP__%{http_code}",
                 &url,
             ])
             .args(crate::proxy::curl_args())
             .creation_flags(0x0800_0000).output().map_err(|e| friendly_update_error(&e.to_string()))?;
-        return parse_github_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr));
+        return parse_github_redirect_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr));
     }
     let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
     let out = std::process::Command::new(crate::launch::system_program("curl.exe"))

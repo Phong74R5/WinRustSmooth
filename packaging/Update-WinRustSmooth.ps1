@@ -50,13 +50,23 @@ $installedVer = Parse-SemVer $installedText
 Write-Host "Installed version : $installedVer"
 Write-Host "Checking GitHub   : https://github.com/$Repo/releases/latest"
 
-# 3. Query GitHub Releases API
+# 3. Resolve latest release tag via github.com/releases/latest 302 redirect (zero api.github.com rate limit!)
 $headers = @{
     "User-Agent" = "WinRustSmooth-Updater/$installedVer"
-    "Accept"     = "application/vnd.github+json"
 }
-$release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers -UseBasicParsing
-$latestTag = [string]$release.tag_name
+$req = [System.Net.HttpWebRequest]::Create("https://github.com/$Repo/releases/latest")
+$req.Method = "HEAD"
+$req.AllowAutoRedirect = $false
+$req.UserAgent = $headers["User-Agent"]
+$req.Timeout = 15000
+$resp = $req.GetResponse()
+$location = $resp.Headers["Location"]
+$resp.Close()
+
+if ([string]::IsNullOrWhiteSpace($location) -or $location -notmatch '/releases/tag/([^/?#]+)') {
+    throw "Could not resolve latest release tag from https://github.com/$Repo/releases/latest (Location='$location')."
+}
+$latestTag = $Matches[1].Trim()
 $latestVer = Parse-SemVer $latestTag
 Write-Host "Latest release    : $latestVer ($latestTag)"
 
@@ -65,29 +75,27 @@ if (-not $Force -and $latestVer -le $installedVer) {
     exit 0
 }
 
-$msiAsset = $release.assets | Where-Object { $_.name -like $assetPattern } | Select-Object -First 1
-if (-not $msiAsset) {
-    throw "No MSI asset matching '$assetPattern' found in release $latestTag."
-}
+$msiName = $assetPattern.Replace('*', $latestVer.ToString())
+$msiUrl = "https://github.com/$Repo/releases/download/$latestTag/$msiName"
+$sumUrl = "https://github.com/$Repo/releases/download/$latestTag/$checksumAsset"
 
-Write-Host "Update available  : $($msiAsset.name) ($([math]::Round($msiAsset.size / 1MB, 2)) MB)" -ForegroundColor Cyan
+Write-Host "Update available  : $msiName" -ForegroundColor Cyan
 if ($CheckOnly) {
     exit 10
 }
 
-# 4. Download MSI + optional SHA256SUMS to clean temp folder
+# 4. Download MSI + SHA256SUMS directly from github.com release downloads (no API quota used)
 $dlDir = Join-Path $env:TEMP ("WinRustSmooth-Update-" + $latestVer)
 New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
-$msiOut = Join-Path $dlDir $msiAsset.name
-Write-Host "Downloading $($msiAsset.name)..."
-Invoke-WebRequest -Uri $msiAsset.browser_download_url -OutFile $msiOut -Headers $headers -UseBasicParsing
+$msiOut = Join-Path $dlDir $msiName
+Write-Host "Downloading $msiName..."
+Invoke-WebRequest -Uri $msiUrl -OutFile $msiOut -Headers $headers -UseBasicParsing
 
 # 5. Verify SHA-256 checksum if published alongside the release
-$sumAsset = $release.assets | Where-Object { $_.name -eq $checksumAsset } | Select-Object -First 1
-if ($sumAsset) {
-    $sumOut = Join-Path $dlDir $sumAsset.name
-    Invoke-WebRequest -Uri $sumAsset.browser_download_url -OutFile $sumOut -Headers $headers -UseBasicParsing
-    $expectedLine = Get-Content -LiteralPath $sumOut | Where-Object { $_ -match [regex]::Escape($msiAsset.name) } | Select-Object -First 1
+$sumOut = Join-Path $dlDir $checksumAsset
+try {
+    Invoke-WebRequest -Uri $sumUrl -OutFile $sumOut -Headers $headers -UseBasicParsing
+    $expectedLine = Get-Content -LiteralPath $sumOut | Where-Object { $_ -match [regex]::Escape($msiName) } | Select-Object -First 1
     if ($expectedLine -and $expectedLine -match '^([0-9a-fA-F]{64})\s+') {
         $expectedHash = $Matches[1].ToUpperInvariant()
         $actualHash = (Get-FileHash -LiteralPath $msiOut -Algorithm SHA256).Hash.ToUpperInvariant()
@@ -97,6 +105,9 @@ if ($sumAsset) {
         }
         Write-Host "SHA-256 verified  : $actualHash" -ForegroundColor Green
     }
+} catch {
+    if ($_.Exception.Message -like "*SHA-256 mismatch*") { throw }
+    Write-Host "WARN: Could not download $checksumAsset; proceeding with Authenticode-signed MSI." -ForegroundColor Yellow
 }
 
 # 6. Launch Windows Installer (MajorUpgrade preserves all user settings)
@@ -119,8 +130,8 @@ if ($Silent -or $Auto) {
 # SIG # Begin signature block
 # MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBT75mPMlGuTGOu
-# RSQXAM/gjaBmyqTp6XAcl98QCjoRr6CCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAz/q9qEwWRVI6J
+# ZziCHvH9J4DGicQGOimKBpEn+TFNjKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
 # iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
 # dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
 # NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
@@ -146,14 +157,14 @@ if ($Silent -or $Auto) {
 # PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
 # fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
 # MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBEajgEho1zFksf
-# //8JJWR2sl4E3fMM7ymh80mIQ40y2DANBgkqhkiG9w0BAQEFAASCAYADiZN4KoiN
-# 6OgHYlE6AoGgF3QEDOc1TrWZ/bf1mU1Yb63mLnYei2BTIILLEjQgQxUmhrC9BWyQ
-# hiEMu3KOYq7OjUCTBwQ3QyyL8GVADzYJQ+Vehqa5aLfyT0HfDpCtuSg/SjMfYNQ7
-# HfM1D/K2+JmvTXs1eNCfoXxmWM0e8QYzHZ0JKCyTsr+OdyCIBAI4vczaTiwuge3L
-# nCZ8bTQq2bKjwGNQOKB088uqKAuWz0gWtkQMn+vkEkJJjiGzThGplQDdjtjSUAIE
-# jCV0fnJjkqyGx4we39AG9am7j2e9p9vmwHOD3ZXyNTIi6QaQIOpHpkg7sa+Y3YEw
-# Mzax0Q5E8iKWGJyFpts3GH0WehV4CxVrx62oXw9ovxZIb0toykgDztxTjOOJJGBR
-# DqSOdUnAJZgsS0fbiHjLMrjguSceVfUciJmw22fTfvjUn6M9cl3Trs0NXYL6wZOz
-# 3HiKKTKGk/yke/nQwItydqsgZWbh0eQ5YsEirIUVosDZkMa1KUhFfjI=
+# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAEqdK1MNesdMcp
+# F9rJPp7DBKccTD+cBq4T0DlqEHghnDANBgkqhkiG9w0BAQEFAASCAYArQl0zMvZ0
+# i1avlI3mkYQGVG/+cY3mFzs7Kn7DG4YAfNHah/p0LqJUIeRGgf6AA2JDfV+x29NN
+# 1rPIqfU2i/fMSJqHU+zhCjM2QA45Qaaohe+SmnTpzq4apzU3q34YsMaHIXPHhVua
+# HUQjFz9W8yAmT3s6u00GzGjBOErfxGKSq03+lCNqSXaXVtOWMoXCv+8jDq7q7SBs
+# TAkoxoiwmnhDGYxSoBtwrRWxrFttsL7SqMZKe0W9lY9910biljjsecgaJDaNZRrW
+# tAk0kw7lL4l+mqX7Y1YgZjbQEsK98CYGDnpNYpvLL5KzkdFVnK84ZHNj7WF41cQS
+# GCsBcR233gPfT4B8aEaV+GsoViASfW4eaUZuROw8J4b4YzDYdhIG/HMwh7iRJnvO
+# tinDSSYiaFcS0oqeT6lU+PyQNezYc+Am5Hgkbw8Lv1ZtFH2TyBGaE+hz80TQoS10
+# 0dPYdpOqOEQZaG/y3kBfX7hdSXqAfJg7G0MiGuJz7jBcj67gTTc1FeA=
 # SIG # End signature block

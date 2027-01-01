@@ -559,5 +559,15 @@ mod tests {
             Some("v1.2.0")
         );
         assert_eq!(updates::parse_github_release_tag(r#"{"tag_name": "v1.0.7 --bad"}"#), None);
+
+        assert_eq!(
+            updates::parse_github_redirect_tag("HTTP/1.1 302 Found\r\nLocation: https://github.com/Phong74R5/WinRustSmooth/releases/tag/v1.0.8\r\n").as_deref(),
+            Some("v1.0.8")
+        );
+        assert_eq!(
+            updates::parse_github_redirect_tag("location: https://github.com/a/b/releases/tag/1.0.9?foo=bar").as_deref(),
+            Some("v1.0.9")
+        );
+        assert_eq!(updates::parse_github_redirect_tag("HTTP/1.1 200 OK\r\n"), None);
     }
 }
