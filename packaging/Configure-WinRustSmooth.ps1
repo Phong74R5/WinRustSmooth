@@ -187,9 +187,12 @@ function Run-AsInteractiveUserOnce {
         if (-not [string]::IsNullOrWhiteSpace($Arguments)) { $actionParams.Argument = $Arguments }
         if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory)) { $actionParams.WorkingDirectory = $WorkingDirectory }
         $action = New-ScheduledTaskAction @actionParams
-        Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+        $settings = New-ScheduledTaskSettingsSet `
+            -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable
+        Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
         Start-ScheduledTask -TaskName $taskName
-        Start-Sleep -Milliseconds 1200
+        Start-Sleep -Milliseconds 1500
     } catch {
         Write-Log "WARN: Run-AsInteractiveUserOnce($Execute) failed: $_"
     } finally {
@@ -197,8 +200,85 @@ function Run-AsInteractiveUserOnce {
     }
 }
 
+function Restore-WindowsExplorerShell {
+    param([string]$Account)
+    if ([string]::IsNullOrWhiteSpace($Account)) { return }
+
+    # Critical: kill any stale/folder-only explorer.exe first. If any explorer.exe exists without a taskbar,
+    # launching explorer.exe only opens a folder window instead of initializing the Desktop & Taskbar shell.
+    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+    $stopDeadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $stopDeadline -and (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Milliseconds 150
+    }
+    Start-Sleep -Milliseconds 300
+
+    # Launch explorer.exe inside the interactive user's Session 1 desktop, unhide taskbars & broadcast shell refresh.
+    $restoreCmd = @'
+Add-Type -TypeDefinition '
+using System;
+using System.Runtime.InteropServices;
+public static class WinRustRestoreDesktop {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+    [DllImport("shell32.dll")]
+    public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+}
+' -ErrorAction SilentlyContinue
+# Reset desktop workarea (clears Smooth topbar margin) before launching Explorer
+[WinRustRestoreDesktop]::SystemParametersInfoW(0x002F, 0, [IntPtr]::Zero, 0x0002) | Out-Null
+Start-Process -FilePath "$env:SystemRoot\explorer.exe"
+$dl = (Get-Date).AddSeconds(8)
+while ((Get-Date) -lt $dl) {
+    $tray = [WinRustRestoreDesktop]::FindWindow("Shell_TrayWnd", $null)
+    if ($tray -ne [IntPtr]::Zero) {
+        [WinRustRestoreDesktop]::ShowWindow($tray, 5) | Out-Null
+        $sec = [WinRustRestoreDesktop]::FindWindow("Shell_SecondaryTrayWnd", $null)
+        if ($sec -ne [IntPtr]::Zero) { [WinRustRestoreDesktop]::ShowWindow($sec, 5) | Out-Null }
+        [WinRustRestoreDesktop]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+        break
+    }
+    Start-Sleep -Milliseconds 250
+}
+'@
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($restoreCmd))
+    Run-AsInteractiveUserOnce `
+        -Account $Account `
+        -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+        -Arguments "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $encoded"
+
+    # Wait up to 4s for explorer.exe to come up; if still missing, fall back to direct launch
+    $upDeadline = (Get-Date).AddSeconds(4)
+    $expProc = $null
+    while ((Get-Date) -lt $upDeadline) {
+        $expProc = Get-Process -Name explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($expProc) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $expProc) {
+        Run-AsInteractiveUserOnce -Account $Account -Execute "$env:SystemRoot\explorer.exe"
+        Start-Sleep -Milliseconds 800
+        $expProc = Get-Process -Name explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    if ($expProc) {
+        Write-Log "Restarted Windows Explorer shell cleanly for $Account (PID=$($expProc.Id))."
+    } else {
+        Write-Log "WARN: Explorer did not report running immediately; Winlogon\Shell is restored to explorer.exe."
+    }
+}
+
 function Stop-SuiteProcesses {
     param([switch]$ShellOnly)
+    # Give Smooth a brief chance to close gracefully so it restores workarea & taskbar state before force-stop
+    foreach ($sp in (Get-Process -Name smooth -ErrorAction SilentlyContinue)) {
+        try { $null = $sp.CloseMainWindow() } catch {}
+    }
+    Start-Sleep -Milliseconds 350
+
     $names = if ($ShellOnly) {
         @("rs-shell", "smooth-keyhook", "smooth", "rust-explorer", "ShellAppRuntime")
     } else {
@@ -349,9 +429,18 @@ $wtIfeoTargets = @("notepad.exe", "calc.exe", "regedit.exe", "mmc.exe", "wmplaye
 # ==============================================================================
 if ($Action -eq "Uninstall" -or $Action -eq "RestoreExplorer") {
     $isFullUninstall = ($Action -eq "Uninstall")
+
+    # 1. Unregister scheduled tasks FIRST so Task Scheduler cannot auto-restart processes while stopping/removing files
+    Unregister-ScheduledTask -TaskName "SmoothKeyHook" -Confirm:$false -ErrorAction SilentlyContinue
+    if ($isFullUninstall) {
+        Unregister-ScheduledTask -TaskName "WinRustUniKey" -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName "SmoothAgyLimits" -Confirm:$false -ErrorAction SilentlyContinue
+        Enable-ScheduledTask -TaskName "VietKeysStartup" -ErrorAction SilentlyContinue | Out-Null
+    }
+
     Stop-SuiteProcesses -ShellOnly:(-not $isFullUninstall)
 
-    # 1. Restore Winlogon Shell, IniFileMapping, AutoRestartShell
+    # 2. Restore Winlogon Shell (both HKU & HKLM), IniFileMapping, AutoRestartShell
     if ($target.HkuRoot -and (Test-Path $target.HkuRoot)) {
         $uWinlogon = Join-Path $target.HkuRoot "Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
         $curShell = (Get-ItemProperty -Path $uWinlogon -Name "Shell" -ErrorAction SilentlyContinue).Shell
@@ -361,6 +450,11 @@ if ($Action -eq "Uninstall" -or $Action -eq "RestoreExplorer") {
         }
         $uRsShell = Join-Path $target.HkuRoot "Software\rs-shell"
         Remove-ItemProperty -Path $uRsShell -Name "ReplaceExplorer" -ErrorAction SilentlyContinue
+    }
+
+    $curHklmShell = (Get-ItemProperty -Path $hklmWinlogon -Name "Shell" -ErrorAction SilentlyContinue).Shell
+    if ([string]::IsNullOrWhiteSpace($curHklmShell) -or $curHklmShell -match 'rs-shell\.exe') {
+        Set-ItemProperty -Path $hklmWinlogon -Name "Shell" -Value "explorer.exe" -Type String -ErrorAction SilentlyContinue
     }
 
     $origIni = "SYS:Microsoft\Windows NT\CurrentVersion\Winlogon"
@@ -378,15 +472,7 @@ if ($Action -eq "Uninstall" -or $Action -eq "RestoreExplorer") {
         if ([int]::TryParse((Get-Content -LiteralPath $autoBak -Raw -ErrorAction SilentlyContinue).Trim(), [ref]$parsed)) { $origAuto = $parsed }
     }
     Set-ItemProperty -Path $hklmWinlogon -Name "AutoRestartShell" -Value $origAuto -Type DWord -ErrorAction SilentlyContinue
-    Write-Log "Restored IniFileMapping\Shell='$origIni' and AutoRestartShell=$origAuto."
-
-    # 2. Remove SmoothKeyHook, WinRustUniKey, and SmoothAgyLimits tasks
-    Unregister-ScheduledTask -TaskName "SmoothKeyHook" -Confirm:$false -ErrorAction SilentlyContinue
-    if ($isFullUninstall) {
-        Unregister-ScheduledTask -TaskName "WinRustUniKey" -Confirm:$false -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName "SmoothAgyLimits" -Confirm:$false -ErrorAction SilentlyContinue
-        Enable-ScheduledTask -TaskName "VietKeysStartup" -ErrorAction SilentlyContinue | Out-Null
-    }
+    Write-Log "Restored IniFileMapping\Shell='$origIni', HKLM\Shell='explorer.exe', and AutoRestartShell=$origAuto."
 
     if ($isFullUninstall) {
         # 3. Uninstall NTFS search service
@@ -445,12 +531,9 @@ if ($Action -eq "Uninstall" -or $Action -eq "RestoreExplorer") {
         Write-Log "Removed Defender exclusion for $InstallDir."
     }
 
-    # 8. Bring Windows Explorer back immediately under normal user token
+    # 8. Bring Windows Explorer desktop & taskbar shell back immediately under normal user token
     if (-not $SkipLiveHandoff -and $target.Account) {
-        if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
-            Run-AsInteractiveUserOnce -Account $target.Account -Execute "$env:SystemRoot\explorer.exe"
-            Write-Log "Restarted Windows Explorer for $($target.Account)."
-        }
+        Restore-WindowsExplorerShell -Account $target.Account
     }
 
     Write-Log "Completed $Action cleanly."
@@ -803,8 +886,8 @@ exit 0
 # SIG # Begin signature block
 # MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDyp49/+y1GyZJg
-# wheI6Zk5zpmHvLZOF+qazg7xEWztCaCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCdod8Vxzdx19QH
+# AvC6YRfJb1IVjXa5/dFFPY5Ie55evKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
 # iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
 # dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
 # NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
@@ -830,14 +913,14 @@ exit 0
 # PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
 # fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
 # MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAghAAPAifcvC9z
-# DNrsC0sThHsVlPsQaCuneeF31B+YgjANBgkqhkiG9w0BAQEFAASCAYCwg/C6H3jH
-# XjtPDBSNsxWCC9JTtoEzcJpOjGxHGAluPiOu/Tad7FVNFUzfQyRRVAhi7oWKo6iO
-# gqOw6DUZvan2Ace5QvBHZC0wHVVaIc0AsCBuP4Po7uK6nDrLWJJytE2MqRPM9qaA
-# Z9p+DYmwspRqquGKEHjZXzUYu+QWGbL7686hVmXdXbvHnDVg+Ikau0/rvsHGWC/I
-# KzKhvOfn1aZwqyEwpyPU+Ag5If/Oz6g5rBtZpyUoY/RQZV6DnY7flj3HccH0LeKK
-# nLWGECtcgwm2PWuBPNQqQwBabEms3DvvO0QyXfeA8WLXWeGBc9PoJ1NXr69DGUoU
-# vpdldwc4sM35DKOesPVP1uSvtz1sdAlQLQklCX13zR2vWfVIaIKlA4oqGV5ILJZb
-# 1PiqFtfq3SklQxaT1t5iwyoCBf3vLmLU8H7gzNh+USysyzF04GapaAiVWUkyy7JF
-# TCCB1AuklGS8TebsFmY0rIyy/Z6R0qcbakhJu5oYCF+DPRRYx7w/Y7g=
+# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDSq2b7pSLg7F2Q
+# tnXrPr1TnGpgw2+GhVBKawIUntXFHDANBgkqhkiG9w0BAQEFAASCAYCUQaQ4tfV1
+# MxihJ/lJ8vFZWIfnHUIk1x+16XEMgEwpoZDgIjRrBcHngcaode8RfimXzqMjCYEF
+# Dy58101fKyoH32ERLNpzzKu+cXKLDdu3HEU2IN5gnFIUhHmyjVEhDB9C9lHvb0BZ
+# mcBzD82AgeWzGgxdB2IwRfgrtFTgyh61voDtkGCpUVHK8PcB4qQZ0OO0lJghfgiw
+# 9qvBh0CxU9Ft8Jzi0Rrxo27RQrTRj+nYepIVlG5bp3vg331QTHeKjwfzbmdjAFmA
+# lCSjHkrWL8/sFNfzBzSNDZep/bIM0e4d5ZvsOkm2Et2U8dks3FcXpnCRCoaXPRnV
+# vwu+wAnyK1SP8RSjScAKCzMzRZ9klw+FxAlYNeDZ3jQ3kTfA8USvl/Ryt0Xnbj1q
+# Qh3eMxHgZgQ77GYAdzW9lby4J+VjpFQLBaLzfjdAomfXSRkLcBowAMgnn7ANRcAX
+# Zu3GhpJWgBKdd/5Jp6d3cZw9Gy6trf62LCbmMrA01VTnrXx+cUK8AKc=
 # SIG # End signature block

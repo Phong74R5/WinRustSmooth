@@ -4,7 +4,7 @@
 
   <?define ProductName = "WinRustSmooth" ?>
   <?ifndef ProductVersion ?>
-    <?define ProductVersion = "1.0.5" ?>
+    <?define ProductVersion = "1.0.6" ?>
   <?endif?>
   <?define Manufacturer = "WinRustSmooth (Smooth + WinRust)" ?>
   <?define UpgradeCode = "9E7A2C41-5D3B-4B8F-9A61-3F8C2E14D702" ?>
@@ -254,10 +254,11 @@
       </Component>
     </DirectoryRef>
 
-    <!-- Feature Tree (ALL enabled by default on Install) -->
+    <!-- Feature Tree (Core expanded by default so every option, including Remove OneDrive, is immediately visible) -->
     <Feature Id="F_Core"
              Title="WinRustSmooth Core Suite"
              Description="All Smooth + WinRust binaries, elevated keyhook broker, Start Menu shortcuts, and licenses."
+             Display="expand"
              Level="1"
              Absent="disallow"
              ConfigurableDirectory="INSTALLDIR">
@@ -265,6 +266,14 @@
       <ComponentGroupRef Id="SuiteScripts" />
       <ComponentGroupRef Id="SuiteLicenses" />
       <ComponentRef Id="CmpStartMenuShortcuts" />
+
+      <!-- Optional (unchecked by default: Level="1000"): placed first inside expanded tree so it is immediately visible without scrolling -->
+      <Feature Id="F_RemoveOneDrive"
+               Title="Remove Microsoft OneDrive (Optional - click X to enable)"
+               Description="Disabled by default (red X). Click the icon and select 'Will be installed on local hard drive' to uninstall the Microsoft OneDrive app and hide it from Explorer (keeps your files in %USERPROFILE%\OneDrive safe)."
+               Level="1000">
+        <ComponentRef Id="CmpFeatRemoveOneDrive" />
+      </Feature>
 
       <Feature Id="F_ZeroExplorer"
                Title="Zero-Explorer Shell &amp; Startup (Mode 2)"
@@ -278,6 +287,13 @@
                Description="Replaces Explorer (rust-explorer), Task Manager (rtaskmgr-win32), Notepad/Calc/Regedit/MMC/Player (wintools), and registers Photo Viewer (photoview)."
                Level="1">
         <ComponentRef Id="CmpFeatReplaceTools" />
+      </Feature>
+
+      <Feature Id="F_UniKey"
+               Title="WinRust UniKey (Rust Vietnamese IME)"
+               Description="Installs rs-unikey.exe (Telex/VNI, English auto-restore, tray V/E) at Admin logon privilege so Vietnamese works in both normal and Admin windows."
+               Level="1">
+        <ComponentRef Id="CmpFeatUniKey" />
       </Feature>
 
       <Feature Id="F_NtfsSearch"
@@ -301,21 +317,6 @@
                Description="Adds C:\Program Files\WinRustSmooth to Windows Defender path exclusions (removed automatically on uninstall)."
                Level="1">
         <ComponentRef Id="CmpFeatDefender" />
-      </Feature>
-
-      <Feature Id="F_UniKey"
-               Title="WinRust UniKey (Rust Vietnamese IME)"
-               Description="Installs rs-unikey.exe (Telex/VNI, English auto-restore, tray V/E) at Admin logon privilege so Vietnamese works in both normal and Admin windows."
-               Level="1">
-        <ComponentRef Id="CmpFeatUniKey" />
-      </Feature>
-
-      <!-- Optional (unchecked by default: Level="1000" > INSTALLLEVEL=1); tick to remove OneDrive app -->
-      <Feature Id="F_RemoveOneDrive"
-               Title="Remove Microsoft OneDrive (Optional)"
-               Description="Uninstalls the Microsoft OneDrive app, disables its startup/scheduled tasks, and hides its sidebar entry (keeps existing files in %USERPROFILE%\OneDrive safe)."
-               Level="1000">
-        <ComponentRef Id="CmpFeatRemoveOneDrive" />
       </Feature>
     </Feature>
 
