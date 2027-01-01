@@ -1,0 +1,1 @@
+CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""__LOCALAPPDATA__\Smooth\update-agy-limits.ps1""", 0, False

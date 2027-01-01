@@ -1,0 +1,408 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/2006/util">
+
+  <?define ProductName = "WinRustSmooth" ?>
+  <?ifndef ProductVersion ?>
+    <?define ProductVersion = "1.0.3" ?>
+  <?endif?>
+  <?define Manufacturer = "WinRustSmooth (Smooth + WinRust)" ?>
+  <?define UpgradeCode = "9E7A2C41-5D3B-4B8F-9A61-3F8C2E14D702" ?>
+
+  <Product Id="*"
+           Name="$(var.ProductName)"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="$(var.Manufacturer)"
+           UpgradeCode="$(var.UpgradeCode)">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             InstallPrivileges="elevated"
+             Platform="x64"
+             Description="WinRustSmooth Unified Windows 10/11 Shell Suite (Smooth + WinRust + UniKey)"
+             Comments="Universal x64 Windows 10 (1903+) &amp; Windows 11 Admin installer with Zero-Explorer Mode 2, default tool replacements, Rust UniKey, NTFS search, and remote updates." />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  Schedule="afterInstallValidate" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Enforce per-machine elevated install (UAC prompt triggers automatically on double-click at Install) -->
+    <Property Id="OVERWRITE_PRESETS" Value="0" />
+    <Property Id="SKIP_LIVE_HANDOFF" Value="0" />
+    <Condition Message="WinRustSmooth requires 64-bit Windows 10/11.">
+      VersionNT64
+    </Condition>
+
+    <!-- App Icon in Add/Remove Programs -->
+    <Icon Id="SmoothAppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="SmoothAppIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/fursonek/smooth" />
+    <Property Id="ARPCOMMENTS" Value="Unified Smooth + WinRust + Rust UniKey Shell Suite for Windows 10/11" />
+
+    <!-- Feature-selectable standard WiX UI -->
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <UIRef Id="WixUI_FeatureTree" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+
+    <!-- Directory Layout -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="WinRustSmooth">
+          <Directory Id="ScriptsDir" Name="scripts" />
+          <Directory Id="LicensesDir" Name="licenses" />
+          <Directory Id="PresetsDir" Name="presets">
+            <Directory Id="PresetsSmoothDir" Name="smooth" />
+            <Directory Id="PresetsWinRustDir" Name="winrust-roaming" />
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="AppStartMenuDir" Name="WinRustSmooth" />
+      </Directory>
+    </Directory>
+
+    <!-- Core Binaries -->
+    <ComponentGroup Id="CoreBinaries" Directory="INSTALLDIR">
+      <Component Id="CmpSmoothExe" Guid="A1011001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <File Id="FileSmoothExe" Source="$(var.StageDir)\smooth.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpSmoothKeyHookExe" Guid="A1011002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <File Id="FileSmoothKeyHookExe" Source="$(var.StageDir)\smooth-keyhook.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsShellExe" Guid="A1011003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <File Id="FileRsShellExe" Source="$(var.StageDir)\rs-shell.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRustExplorerExe" Guid="A1011004-4C2B-4E91-9A01-7D2F5E8C0004" Win64="yes">
+        <File Id="FileRustExplorerExe" Source="$(var.StageDir)\rust-explorer.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpTaskMgrExe" Guid="A1011005-4C2B-4E91-9A01-7D2F5E8C0005" Win64="yes">
+        <File Id="FileTaskMgrExe" Source="$(var.StageDir)\rtaskmgr-win32.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpWinToolsExe" Guid="A1011006-4C2B-4E91-9A01-7D2F5E8C0006" Win64="yes">
+        <File Id="FileWinToolsExe" Source="$(var.StageDir)\wintools.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPhotoViewExe" Guid="A1011007-4C2B-4E91-9A01-7D2F5E8C0007" Win64="yes">
+        <File Id="FilePhotoViewExe" Source="$(var.StageDir)\photoview.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRustSettingsExe" Guid="A1011008-4C2B-4E91-9A01-7D2F5E8C0008" Win64="yes">
+        <File Id="FileRustSettingsExe" Source="$(var.StageDir)\rust-settings.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsExe" Guid="A1011009-4C2B-4E91-9A01-7D2F5E8C0009" Win64="yes">
+        <File Id="FileRsExe" Source="$(var.StageDir)\rs.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsLauncherExe" Guid="A1011010-4C2B-4E91-9A01-7D2F5E8C0010" Win64="yes">
+        <File Id="FileRsLauncherExe" Source="$(var.StageDir)\rs-launcher.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsDuExe" Guid="A1011011-4C2B-4E91-9A01-7D2F5E8C0011" Win64="yes">
+        <File Id="FileRsDuExe" Source="$(var.StageDir)\rs-du.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpWizTreeExe" Guid="A1011012-4C2B-4E91-9A01-7D2F5E8C0012" Win64="yes">
+        <File Id="FileWizTreeExe" Source="$(var.StageDir)\wiztree.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpDebloatExe" Guid="A1011013-4C2B-4E91-9A01-7D2F5E8C0013" Win64="yes">
+        <File Id="FileDebloatExe" Source="$(var.StageDir)\debloat.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsWallpaperExe" Guid="A1011014-4C2B-4E91-9A01-7D2F5E8C0014" Win64="yes">
+        <File Id="FileRsWallpaperExe" Source="$(var.StageDir)\rs-wallpaper.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRustShortcutsExe" Guid="A1011015-4C2B-4E91-9A01-7D2F5E8C0015" Win64="yes">
+        <File Id="FileRustShortcutsExe" Source="$(var.StageDir)\rust-shortcuts.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpRsUniKeyExe" Guid="A1011017-4C2B-4E91-9A01-7D2F5E8C0017" Win64="yes">
+        <File Id="FileRsUniKeyExe" Source="$(var.StageDir)\rs-unikey.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpSha256Sums" Guid="A1011016-4C2B-4E91-9A01-7D2F5E8C0016" Win64="yes">
+        <File Id="FileSha256Sums" Source="$(var.StageDir)\SHA256SUMS.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpUpdateSource" Guid="A1011018-4C2B-4E91-9A01-7D2F5E8C0018" Win64="yes">
+        <File Id="FileUpdateSource" Source="$(var.UpdateSourceJson)" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpSuiteMeta" Guid="A1011019-4C2B-4E91-9A01-7D2F5E8C0019" Win64="yes">
+        <RegistryKey Root="HKLM" Key="Software\WinRustSmooth">
+          <RegistryValue Name="Version" Type="string" Value="$(var.ProductVersion)" KeyPath="yes" />
+          <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+
+    <!-- Scripts -->
+    <ComponentGroup Id="SuiteScripts" Directory="ScriptsDir">
+      <Component Id="CmpConfigureScript" Guid="A1012001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <File Id="FileConfigureScript" Source="$(var.PackagingDir)\Configure-WinRustSmooth.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpDefenderScript" Guid="A1012002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <File Id="FileDefenderScript" Source="$(var.PackagingDir)\Add-Defender-Exclusion.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpNtfsScript" Guid="A1012003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <File Id="FileNtfsScript" Source="$(var.PackagingDir)\Optional-NtfsSearch.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpTrustCertScript" Guid="A1012004-4C2B-4E91-9A01-7D2F5E8C0004" Win64="yes">
+        <File Id="FileTrustCertScript" Source="$(var.PackagingDir)\Trust-CodeSigningCert.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpUpdateScript" Guid="A1012005-4C2B-4E91-9A01-7D2F5E8C0005" Win64="yes">
+        <File Id="FileUpdateScript" Source="$(var.PackagingDir)\Update-WinRustSmooth.ps1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Licenses -->
+    <ComponentGroup Id="SuiteLicenses" Directory="LicensesDir">
+      <Component Id="CmpLicSmooth" Guid="A1013001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <File Id="FileLicSmooth" Source="$(var.StageDir)\LICENSE-SMOOTH-GPL3.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpLicWrMit" Guid="A1013002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <File Id="FileLicWrMit" Source="$(var.StageDir)\LICENSE-WINRUST-MIT.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpLicWrApache" Guid="A1013003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <File Id="FileLicWrApache" Source="$(var.StageDir)\LICENSE-WINRUST-APACHE.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Approved User Presets -->
+    <ComponentGroup Id="PresetsSmooth" Directory="PresetsSmoothDir">
+      <Component Id="CmpPresetConfigToml" Guid="A1014001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <File Id="FilePresetConfigToml" Source="$(var.PresetsDir)\smooth\config.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetAgyPs1" Guid="A1014002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <File Id="FilePresetAgyPs1" Source="$(var.PresetsDir)\smooth\update-agy-limits.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetAgyVbs" Guid="A1014003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <File Id="FilePresetAgyVbs" Source="$(var.PresetsDir)\smooth\run-agy-limits.vbs" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="PresetsWinRust" Directory="PresetsWinRustDir">
+      <Component Id="CmpPresetAtmosphere" Guid="A1015001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <File Id="FilePresetAtmosphere" Source="$(var.PresetsDir)\winrust-roaming\atmosphere.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetDeskHidden" Guid="A1015002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <File Id="FilePresetDeskHidden" Source="$(var.PresetsDir)\winrust-roaming\desktop-icons-hidden.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetMenuTheme" Guid="A1015003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <File Id="FilePresetMenuTheme" Source="$(var.PresetsDir)\winrust-roaming\desktop-menu-theme.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetDeskScale" Guid="A1015004-4C2B-4E91-9A01-7D2F5E8C0004" Win64="yes">
+        <File Id="FilePresetDeskScale" Source="$(var.PresetsDir)\winrust-roaming\desktop-scale.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetFences" Guid="A1015005-4C2B-4E91-9A01-7D2F5E8C0005" Win64="yes">
+        <File Id="FilePresetFences" Source="$(var.PresetsDir)\winrust-roaming\fences.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetOneDrive" Guid="A1015006-4C2B-4E91-9A01-7D2F5E8C0006" Win64="yes">
+        <File Id="FilePresetOneDrive" Source="$(var.PresetsDir)\winrust-roaming\quick-access-onedrive-hidden.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetPins" Guid="A1015007-4C2B-4E91-9A01-7D2F5E8C0007" Win64="yes">
+        <File Id="FilePresetPins" Source="$(var.PresetsDir)\winrust-roaming\rust-explorer-pins.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPresetSettingsView" Guid="A1015008-4C2B-4E91-9A01-7D2F5E8C0008" Win64="yes">
+        <File Id="FilePresetSettingsView" Source="$(var.PresetsDir)\winrust-roaming\settings-view.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Start Menu Shortcuts (only standalone WinRust tools + recovery; built-in Windows apps stay single-entry with classic icons) -->
+    <DirectoryRef Id="AppStartMenuDir">
+      <Component Id="CmpStartMenuShortcuts" Guid="A1016001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <Shortcut Id="ScWizTree" Name="WinRust Disk Usage" Target="[INSTALLDIR]wiztree.exe" WorkingDirectory="INSTALLDIR" Description="Fast NTFS disk space analyzer" />
+        <Shortcut Id="ScDebloat" Name="WinRust Debloat" Target="[INSTALLDIR]debloat.exe" WorkingDirectory="INSTALLDIR" Description="Windows debloat utility" />
+        <Shortcut Id="ScShortcuts" Name="WinRust Shortcuts" Target="[INSTALLDIR]rust-shortcuts.exe" WorkingDirectory="INSTALLDIR" Description="Configure global WinRust hotkeys" />
+        <Shortcut Id="ScWallpaper" Name="WinRust Wallpaper" Target="[INSTALLDIR]rs-wallpaper.exe" WorkingDirectory="INSTALLDIR" Description="Wallpaper manager" />
+        <Shortcut Id="ScUniKey" Name="WinRust UniKey" Target="[INSTALLDIR]rs-unikey.exe" WorkingDirectory="INSTALLDIR" Description="Native Rust Vietnamese IME (Telex &amp; VNI)" />
+        <Shortcut Id="ScCheckUpdates" Name="Check for WinRustSmooth Updates"
+                  Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
+                  Arguments="-NoProfile -ExecutionPolicy Bypass -NoExit -File &quot;[INSTALLDIR]scripts\Update-WinRustSmooth.ps1&quot;"
+                  WorkingDirectory="INSTALLDIR"
+                  Description="Check GitHub Releases and install the latest WinRustSmooth update" />
+        <Shortcut Id="ScRestoreExplorer" Name="Restore Windows Explorer"
+                  Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
+                  Arguments="-NoProfile -ExecutionPolicy Bypass -Command &quot;Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \&quot;[INSTALLDIR]scripts\Configure-WinRustSmooth.ps1\&quot; -Action RestoreExplorer'&quot;"
+                  WorkingDirectory="INSTALLDIR"
+                  Description="Emergency recovery: restore standard Windows Explorer shell" />
+        <RemoveFolder Id="RemoveAppStartMenuDir" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\WinRustSmooth" Name="StartMenuShortcuts" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Feature Markers (minimal HKLM values so each optional feature is independently tracked by MSI) -->
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="CmpFeatZeroExplorer" Guid="A1017001-4C2B-4E91-9A01-7D2F5E8C0001" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="ZeroExplorer" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatReplaceTools" Guid="A1017002-4C2B-4E91-9A01-7D2F5E8C0002" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="ReplaceTools" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatNtfsSearch" Guid="A1017003-4C2B-4E91-9A01-7D2F5E8C0003" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="NtfsSearch" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatPresets" Guid="A1017004-4C2B-4E91-9A01-7D2F5E8C0004" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="UserPresets" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatDefender" Guid="A1017005-4C2B-4E91-9A01-7D2F5E8C0005" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="DefenderExcl" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatUniKey" Guid="A1017006-4C2B-4E91-9A01-7D2F5E8C0006" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="RustUniKey" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFeatRemoveOneDrive" Guid="A1017007-4C2B-4E91-9A01-7D2F5E8C0007" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\WinRustSmooth\Features" Name="RemoveOneDrive" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Feature Tree (ALL enabled by default on Install) -->
+    <Feature Id="F_Core"
+             Title="WinRustSmooth Core Suite"
+             Description="All Smooth + WinRust binaries, elevated keyhook broker, Start Menu shortcuts, and licenses."
+             Level="1"
+             Absent="disallow"
+             ConfigurableDirectory="INSTALLDIR">
+      <ComponentGroupRef Id="CoreBinaries" />
+      <ComponentGroupRef Id="SuiteScripts" />
+      <ComponentGroupRef Id="SuiteLicenses" />
+      <ComponentRef Id="CmpStartMenuShortcuts" />
+
+      <Feature Id="F_ZeroExplorer"
+               Title="Zero-Explorer Shell &amp; Startup (Mode 2)"
+               Description="Sets rs-shell.exe as Winlogon Shell (zero explorer.exe at boot), sets AutoRestartShell=0, registers SmoothKeyHook (Admin) and VietKeys compatibility."
+               Level="1">
+        <ComponentRef Id="CmpFeatZeroExplorer" />
+      </Feature>
+
+      <Feature Id="F_ReplaceTools"
+               Title="Replace All Default Windows Tools"
+               Description="Replaces Explorer (rust-explorer), Task Manager (rtaskmgr-win32), Notepad/Calc/Regedit/MMC/Player (wintools), and registers Photo Viewer (photoview)."
+               Level="1">
+        <ComponentRef Id="CmpFeatReplaceTools" />
+      </Feature>
+
+      <Feature Id="F_NtfsSearch"
+               Title="NTFS Instant Search Service (rs.exe)"
+               Description="Installs WinRust's background NTFS/ReFS MFT search service for millisecond file search."
+               Level="1">
+        <ComponentRef Id="CmpFeatNtfsSearch" />
+      </Feature>
+
+      <Feature Id="F_UserPresets"
+               Title="Approved Smooth &amp; WinRust Presets"
+               Description="Seeds your tuned Smooth config.toml and WinRust desktop/explorer/theme preferences for the installing user."
+               Level="1">
+        <ComponentGroupRef Id="PresetsSmooth" />
+        <ComponentGroupRef Id="PresetsWinRust" />
+        <ComponentRef Id="CmpFeatPresets" />
+      </Feature>
+
+      <Feature Id="F_DefenderExcl"
+               Title="Windows Defender Exclusion"
+               Description="Adds C:\Program Files\WinRustSmooth to Windows Defender path exclusions (removed automatically on uninstall)."
+               Level="1">
+        <ComponentRef Id="CmpFeatDefender" />
+      </Feature>
+
+      <Feature Id="F_UniKey"
+               Title="WinRust UniKey (Rust Vietnamese IME)"
+               Description="Installs rs-unikey.exe (Telex/VNI, English auto-restore, tray V/E) at Admin logon privilege so Vietnamese works in both normal and Admin windows."
+               Level="1">
+        <ComponentRef Id="CmpFeatUniKey" />
+      </Feature>
+
+      <!-- Optional (unchecked by default: Level="1000" > INSTALLLEVEL=1); tick to remove OneDrive app -->
+      <Feature Id="F_RemoveOneDrive"
+               Title="Remove Microsoft OneDrive (Optional)"
+               Description="Uninstalls the Microsoft OneDrive app, disables its startup/scheduled tasks, and hides its sidebar entry (keeps existing files in %USERPROFILE%\OneDrive safe)."
+               Level="1000">
+        <ComponentRef Id="CmpFeatRemoveOneDrive" />
+      </Feature>
+    </Feature>
+
+    <!-- Helper properties for feature booleans (0 or 1) evaluated during immediate phase -->
+    <Property Id="OPT_ZEROEXP" Value="0" />
+    <Property Id="OPT_TOOLS" Value="0" />
+    <Property Id="OPT_NTFS" Value="0" />
+    <Property Id="OPT_PRESETS" Value="0" />
+    <Property Id="OPT_DEFENDER" Value="0" />
+    <Property Id="OPT_UNIKEY" Value="0" />
+    <Property Id="OPT_ONEDRIVE" Value="0" />
+    <Property Id="REMOVE_ONEDRIVE" Value="0" />
+    <Property Id="OPT_HANDOFF_ARG" Secure="yes" />
+
+    <SetProperty Id="OPT_ZEROEXP" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_ZeroExplorer=3 OR (!F_ZeroExplorer=3 AND &F_ZeroExplorer<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_TOOLS" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_ReplaceTools=3 OR (!F_ReplaceTools=3 AND &F_ReplaceTools<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_NTFS" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_NtfsSearch=3 OR (!F_NtfsSearch=3 AND &F_NtfsSearch<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_PRESETS" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_UserPresets=3 OR (!F_UserPresets=3 AND &F_UserPresets<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_DEFENDER" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_DefenderExcl=3 OR (!F_DefenderExcl=3 AND &F_DefenderExcl<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_UNIKEY" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_UniKey=3 OR (!F_UniKey=3 AND &F_UniKey<>2)]]>
+    </SetProperty>
+    <SetProperty Id="OPT_ONEDRIVE" Value="1" After="CostFinalize" Sequence="execute">
+      <![CDATA[&F_RemoveOneDrive=3 OR (!F_RemoveOneDrive=3 AND &F_RemoveOneDrive<>2) OR REMOVE_ONEDRIVE="1"]]>
+    </SetProperty>
+    <SetProperty Id="OPT_HANDOFF_ARG" Value="-SkipLiveHandoff" After="CostFinalize" Sequence="execute">
+      <![CDATA[SKIP_LIVE_HANDOFF="1"]]>
+    </SetProperty>
+
+    <!-- Custom Actions (silent via WixQuietExec64, elevated as SYSTEM with target user passed explicitly) -->
+    <SetProperty Id="PS_EXE" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="CFG_SCRIPT" Value="[INSTALLDIR]scripts\Configure-WinRustSmooth.ps1" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="OPT_FLAGS" Value="[OPT_ZEROEXP][OPT_TOOLS][OPT_NTFS][OPT_PRESETS][OVERWRITE_PRESETS][OPT_DEFENDER][OPT_UNIKEY][OPT_ONEDRIVE]" Before="InstallFiles" Sequence="execute" />
+
+    <SetProperty Id="CA_StopBeforeInstall"
+                 Value="&quot;[PS_EXE]&quot; -NoP -Command &quot;Stop-Process -Name rs-shell,smooth-keyhook,smooth,rust-explorer,rtaskmgr-win32,wintools,photoview,rust-settings,rs,rs-unikey -Force -EA 0&quot;"
+                 Before="CA_StopBeforeInstall"
+                 Sequence="execute" />
+    <CustomAction Id="CA_StopBeforeInstall"
+                  BinaryKey="WixCA"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <SetProperty Id="CA_ConfigureInstall"
+                 Value="&quot;[PS_EXE]&quot; -NoP -EP Bypass -File &quot;[CFG_SCRIPT]&quot; -A Install -I &quot;[INSTALLDIR].&quot; -D &quot;[USERDOMAIN]&quot; -U &quot;[LogonUser]&quot; -L &quot;[LocalAppDataFolder].&quot; -R &quot;[AppDataFolder].&quot; -F &quot;[OPT_FLAGS]&quot; [OPT_HANDOFF_ARG]"
+                 Before="CA_ConfigureInstall"
+                 Sequence="execute" />
+    <CustomAction Id="CA_ConfigureInstall"
+                  BinaryKey="WixCA"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Return="check"
+                  Impersonate="no" />
+
+    <SetProperty Id="CA_ConfigureUninstall"
+                 Value="&quot;[PS_EXE]&quot; -NoP -EP Bypass -File &quot;[CFG_SCRIPT]&quot; -A Uninstall -I &quot;[INSTALLDIR].&quot; -D &quot;[USERDOMAIN]&quot; -U &quot;[LogonUser]&quot; -L &quot;[LocalAppDataFolder].&quot; -R &quot;[AppDataFolder].&quot; [OPT_HANDOFF_ARG]"
+                 Before="CA_ConfigureUninstall"
+                 Sequence="execute" />
+    <CustomAction Id="CA_ConfigureUninstall"
+                  BinaryKey="WixCA"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <InstallExecuteSequence>
+      <!-- On uninstall, revert all shell/IFEO/tool hooks and stop processes BEFORE RemoveFiles -->
+      <Custom Action="CA_ConfigureUninstall" Before="RemoveFiles">
+        <![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]>
+      </Custom>
+      <!-- Before copying files on install/upgrade, stop any running WinRustSmooth processes to avoid lock prompts -->
+      <Custom Action="CA_StopBeforeInstall" Before="InstallFiles">
+        <![CDATA[NOT REMOVE="ALL"]]>
+      </Custom>
+      <!-- After files are installed, apply selected system/user configuration -->
+      <Custom Action="CA_ConfigureInstall" After="InstallFiles">
+        <![CDATA[NOT REMOVE="ALL"]]>
+      </Custom>
+    </InstallExecuteSequence>
+
+  </Product>
+</Wix>

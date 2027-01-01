@@ -1,0 +1,241 @@
+[general]
+language = "auto"
+name = ""
+size = 90.0
+replace_taskbar = true
+win_key = true
+alt_tab = true
+media_keys = true
+clips_key = true
+search_key = true
+clock = "auto"
+week = "monday"
+calendar = "gregorian"
+second_calendar = "vietnamese"
+welcomed = true
+updates = false
+
+[look]
+theme = "auto"
+glass = "solid"
+tint = 0.5812868
+shadows = 0.0
+corners = 100.0
+border = "normal"
+accent = "windows"
+font = ""
+animations = "on"
+style = "springy"
+speed = "relaxed"
+marquee = true
+saving = "windows"
+album_colour = false
+
+[bar]
+edge = "top"
+order = [
+    "disk",
+    "memory",
+    "cpu",
+    "status",
+    "pill",
+    "apps",
+    "ai",
+    "network",
+    "screen-time",
+]
+left = []
+right = []
+locked = false
+all_screens = true
+apps_on = "everywhere"
+floating_panels = false
+hide = "covered"
+edge_glow = true
+line = false
+on_alert = false
+reserve_space = false
+distance = 8.0
+backing = "off"
+icon_size = 26.0
+magnify = true
+growth = 1.4
+hop = true
+round_icons = false
+recycle_bin = false
+middle_click_closes = false
+several = "next"
+wheel = "nothing"
+marks = "dots"
+recent = 0
+titles = false
+labels = true
+jumps = true
+badges = true
+previews = "always"
+peek = false
+meters = "full"
+disk = "free"
+drive = "all"
+adapter = ""
+bits = false
+desktops = "dots"
+scrolling = "volume"
+gpu = "load"
+card = ""
+hidden_apps = []
+always_show = []
+start_button = "smooth"
+tray_pins = []
+tray_order = []
+by_tray = []
+tray_hidden = []
+tray_arrow = false
+
+[bar.screens]
+
+[bar.icons]
+
+[bar.profiles]
+
+[switcher]
+place = "middle"
+by_click = false
+this_screen = false
+same_app = false
+
+[quick]
+tiles = [
+    "network",
+    "bluetooth",
+    "sound",
+    "power",
+    "quiet",
+    "focus",
+    "theme",
+    "screenshot",
+    "colour-picker",
+    "night-light",
+    "cast",
+    "accessibility",
+]
+percent = false
+all_screens = false
+chime = false
+drives = true
+
+[status]
+seconds = false
+date = "day"
+two_lines = false
+calendar = false
+hidden = []
+battery_percent = "always"
+devices = false
+keyboard = "auto"
+keyboard_pill = true
+
+[pill]
+at_rest = "greeting"
+words = ""
+brightness = true
+changes = false
+music = true
+quiet = []
+keys = true
+progress = false
+player = false
+lyrics = false
+
+[home]
+media = true
+new_songs = false
+timer = false
+stash = true
+todo = true
+notifications = true
+calendar = true
+focus_minutes = 25
+break_minutes = 0
+timers = [
+    5,
+    15,
+]
+remind_minutes = 0
+ring = false
+
+[weather]
+units = "celsius"
+air = false
+
+[search]
+engine = "google"
+own = ""
+files = true
+everything = false
+windows_start = false
+start_at = "pill"
+start_size = "normal"
+pinned = true
+recent = true
+places = false
+all_apps = true
+apps_as = "grid"
+folders = false
+hidden = []
+
+[alerts]
+do_not_disturb = false
+quiet_shared = true
+in_pill = true
+card = "off"
+only_ours = false
+flashing = false
+screen = "all"
+codes = true
+over_full = false
+seconds = 6
+agents = "off"
+copilot = "off"
+opencode = "off"
+shots = true
+downloads = false
+muted = []
+no_flash = []
+
+[games]
+step_aside = true
+exes = []
+
+[feeds]
+github = ""
+calendars = []
+clipboard = true
+skip_secrets = true
+forget_days = 0
+remember = 150
+
+[ai]
+t3 = true
+claude = true
+codex = true
+ask_claude = false
+ask_codex = false
+orca = false
+sources = ['__LOCALAPPDATA__\Smooth\agy-limits.json']
+number = "fullest"
+both = false
+count = "left"
+detail = "apart"
+grouped = false
+warn = true
+
+[ai.accounts]
+'__LOCALAPPDATA__\Smooth\agy-limits.json#Antigravity Claude/GPT' = "bar"
+'__LOCALAPPDATA__\Smooth\agy-limits.json#Antigravity Gemini' = "bar"
+codex = "bar"
+
+[tools]
+task_manager = ""
+file_manager = ""
+settings = ""

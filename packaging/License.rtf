@@ -1,0 +1,18 @@
+{\rtf1\ansi\deff0
+{\fonttbl{\f0 Segoe UI;}}
+\fs20\f0
+\b WinRustSmooth Unified Shell Suite - License & System Notice\b0\par
+\par
+This installer bundles two open-source Rust projects into a unified Windows 11 desktop shell suite installed to C:\\Program Files\\WinRustSmooth\\:\par
+\par
+1. \b Smooth\b0  (https://github.com/fursonek/smooth) - Licensed under GNU General Public License v3.0 (GPL-3.0). Full text installed in licenses\\LICENSE-SMOOTH-GPL3.txt.\par
+2. \b WinRust\b0  (https://github.com/HuhDept/WinRust) - Dual-licensed under MIT and Apache-2.0. Full texts installed in licenses\\LICENSE-WINRUST-MIT.txt and licenses\\LICENSE-WINRUST-APACHE.txt.\par
+\par
+\b What This Installer Configures (All 100% Reversible on Uninstall):\b0\par
+- Installs all Smooth + WinRust binaries under C:\\Program Files\\WinRustSmooth\\.\par
+- Replaces the current user's Windows shell with rs-shell.exe (Zero-Explorer Mode 2) and registers the elevated SmoothKeyHook broker.\par
+- Replaces default Windows tools: File Explorer (rust-explorer.exe), Task Manager (rtaskmgr-win32.exe), Notepad/Calculator/Regedit/Event Viewer/Device Manager/Disk Management/Media Player (wintools.exe), and registers Photo Viewer (photoview.exe).\par
+- Installs WinRust UniKey (rs-unikey.exe), a native Rust Vietnamese IME (Telex & VNI, auto English restore, Ctrl+Shift / Alt+Z toggle) running at elevated logon privilege so Vietnamese works in both normal and Admin windows.\par
+- Enables millisecond NTFS MFT search service (rs.exe) and seeds your approved Smooth + WinRust preset configurations.\par
+- Uninstalling via Windows Settings (Installed Apps) or running the "Restore Windows Explorer" Start Menu shortcut cleanly restores Windows Explorer and all default Windows tools.\par
+}

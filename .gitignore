@@ -1,0 +1,15 @@
+# Build & packaging outputs
+**/target/
+dist/
+tools/
+backup-before-clean/
+*.msi
+*.wixobj
+*.wixpdb
+*.cab
+*.cer
+*.pfx
+*.log
+*.bak
+.DS_Store
+Thumbs.db

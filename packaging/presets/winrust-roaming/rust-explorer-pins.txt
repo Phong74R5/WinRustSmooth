@@ -1,0 +1,7 @@
+# WinRust Quick access v1
+__USERPROFILE__\Documents
+__USERPROFILE__\Pictures
+__USERPROFILE__\Music
+__USERPROFILE__\Videos
+__USERPROFILE__\Desktop
+__USERPROFILE__\Downloads

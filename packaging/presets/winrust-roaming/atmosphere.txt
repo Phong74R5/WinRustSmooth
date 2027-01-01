@@ -1,0 +1,4 @@
+theme=5
+scenery=true
+transparency=0
+grain=25

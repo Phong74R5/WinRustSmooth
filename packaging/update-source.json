@@ -1,0 +1,6 @@
+{
+  "repo": "Phong74R5/WinRustSmooth",
+  "channel": "stable",
+  "asset_pattern": "WinRustSmooth-Setup-*-x64.msi",
+  "checksum_asset": "SHA256SUMS-RELEASE.txt"
+}
