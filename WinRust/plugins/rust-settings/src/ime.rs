@@ -33,6 +33,7 @@ struct ImeConfig {
     modern_tone: bool,
     auto_restore_english: bool,
     hotkey: String,
+    keycaster: bool,
 }
 
 impl Default for ImeConfig {
@@ -43,6 +44,7 @@ impl Default for ImeConfig {
             modern_tone: true,
             auto_restore_english: true,
             hotkey: "ctrl_shift".into(),
+            keycaster: true,
         }
     }
 }
@@ -79,6 +81,9 @@ impl ImeConfig {
                         "ctrl_shift".into()
                     };
                 }
+                "keycaster" => {
+                    cfg.keycaster = v != "0" && !v.eq_ignore_ascii_case("false");
+                }
                 _ => {}
             }
         }
@@ -87,12 +92,13 @@ impl ImeConfig {
 
     fn format(&self) -> String {
         format!(
-            "enabled={}\nmethod={}\nmodern_tone={}\nauto_restore_english={}\nhotkey={}\n",
+            "enabled={}\nmethod={}\nmodern_tone={}\nauto_restore_english={}\nhotkey={}\nkeycaster={}\n",
             u8::from(self.enabled),
             self.method,
             u8::from(self.modern_tone),
             u8::from(self.auto_restore_english),
             self.hotkey,
+            u8::from(self.keycaster),
         )
     }
 
@@ -156,6 +162,10 @@ pub(crate) fn auto_restore() -> Option<bool> {
     Some(ImeConfig::load().auto_restore_english)
 }
 
+pub(crate) fn keycaster() -> Option<bool> {
+    Some(ImeConfig::load().keycaster)
+}
+
 pub(crate) fn method_text() -> String {
     let cfg = ImeConfig::load();
     METHODS
@@ -207,6 +217,7 @@ pub(crate) fn toggle(op: Op) {
         Op::ImeEnabled => cfg.enabled = !cfg.enabled,
         Op::ImeModernTone => cfg.modern_tone = !cfg.modern_tone,
         Op::ImeAutoRestore => cfg.auto_restore_english = !cfg.auto_restore_english,
+        Op::ImeKeycaster => cfg.keycaster = !cfg.keycaster,
         _ => return,
     }
     cfg.save_and_notify();
@@ -246,6 +257,14 @@ pub(crate) fn rows() -> Vec<Row> {
             auto_restore,
             Op::ImeAutoRestore,
         ),
+        hinted(
+            Row::Switch(
+                t!("Показывать нажатые клавиши на панели задач", "Show pressed keys on taskbar (Keycaster)", vi: "Hiển thị phím đang gõ trên thanh taskbar", ja: "タスクバーに入力キーを表示 (Keycaster)", zh: "在任务栏显示实时按键 (Keycaster)", ko: "작업 표시줄에 입력 키 표시 (Keycaster)").into(),
+                keycaster,
+                Op::ImeKeycaster,
+            ),
+            t!("Отображает клавиши и сочетания на панели Smooth; автоматически скрывает ввод паролей", "Shows live keys and shortcuts on the Smooth bar; auto-masks password fields", vi: "Hiển thị trực tiếp phím và tổ hợp phím đang đánh trên thanh Smooth; tự động che mật khẩu", ja: "Smoothバーにキーとショートカットを表示（パスワード入力は自動マスク）", zh: "在 Smooth 任务栏显示实时按键与快捷键（自动隐藏密码）"),
+        ),
     ]
 }
 
@@ -262,6 +281,7 @@ mod tests {
                 modern_tone: false,
                 auto_restore_english: true,
                 hotkey: "alt_z".into(),
+                keycaster: false,
             };
             assert_eq!(ImeConfig::parse(&cfg.format()), cfg);
         }

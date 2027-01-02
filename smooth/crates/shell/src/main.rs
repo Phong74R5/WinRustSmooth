@@ -20,6 +20,7 @@ mod surface;
 mod take;
 mod ui;
 mod uia;
+mod unikey;
 mod update;
 mod views;
 mod win;

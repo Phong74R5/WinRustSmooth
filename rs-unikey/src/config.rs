@@ -134,6 +134,7 @@ pub struct Config {
     pub modern_tone: bool,
     pub auto_restore_english: bool,
     pub hotkey: ToggleHotkey,
+    pub keycaster: bool,
 }
 
 impl Default for Config {
@@ -144,6 +145,7 @@ impl Default for Config {
             modern_tone: true,
             auto_restore_english: true,
             hotkey: ToggleHotkey::CtrlShift,
+            keycaster: true,
         }
     }
 }
@@ -185,6 +187,9 @@ impl Config {
                         ToggleHotkey::CtrlShift
                     };
                 }
+                "keycaster" => {
+                    cfg.keycaster = v != "0" && !v.eq_ignore_ascii_case("false");
+                }
                 _ => {}
             }
         }
@@ -193,7 +198,7 @@ impl Config {
 
     pub fn format(&self) -> String {
         format!(
-            "enabled={}\nmethod={}\nmodern_tone={}\nauto_restore_english={}\nhotkey={}\n",
+            "enabled={}\nmethod={}\nmodern_tone={}\nauto_restore_english={}\nhotkey={}\nkeycaster={}\n",
             if self.enabled { 1 } else { 0 },
             self.method.id(),
             if self.modern_tone { 1 } else { 0 },
@@ -202,6 +207,7 @@ impl Config {
                 ToggleHotkey::CtrlShift => "ctrl_shift",
                 ToggleHotkey::AltZ => "alt_z",
             },
+            if self.keycaster { 1 } else { 0 },
         )
     }
 
@@ -226,6 +232,7 @@ mod tests {
             modern_tone: false,
             auto_restore_english: false,
             hotkey: ToggleHotkey::AltZ,
+            keycaster: false,
         };
         assert_eq!(Config::parse(&cfg.format()), cfg);
         assert_eq!(Config::parse(""), Config::default());

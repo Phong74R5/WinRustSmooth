@@ -125,7 +125,7 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    ImeEnabled, ImeMethod, ImeHotkey, ImeModernTone, ImeAutoRestore, // built-in WinRust UniKey multi-language IME
+    ImeEnabled, ImeMethod, ImeHotkey, ImeModernTone, ImeAutoRestore, ImeKeycaster, // built-in WinRust UniKey multi-language IME + Smooth taskbar keycaster
     MiniButton,
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),

@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, Shows, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
@@ -654,6 +654,40 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.tip = tip;
                 }
             };
+            if st.unikey.keycaster && !st.keycaster.is_empty() {
+                if f.down {
+                    if let Some(chip) = st.keycaster.chips().last() {
+                        let label = chip.label.clone();
+                        let accent = chip.accent;
+                        f.gap(4.0);
+                        f.add(24.0, |ui, r| {
+                            let box_r = r.center(r.w - 8.0, 20.0);
+                            ui.p.fill(box_r, 6.0, if accent { c.accent.alpha(0.22) } else { c.track });
+                            ui.p.stroke(box_r, 6.0, 1.0, if accent { c.accent.alpha(0.55) } else { c.line });
+                            ui.center(&label, box_r, 10.0, 600, if accent { c.accent } else { c.text });
+                        });
+                        f.gap(4.0);
+                    }
+                } else {
+                    f.gap(4.0);
+                    for (n, chip) in st.keycaster.chips().iter().enumerate() {
+                        if n > 0 {
+                            f.gap(4.0);
+                        }
+                        let label = chip.label.clone();
+                        let accent = chip.accent;
+                        let tw = f.wide(&label, 11.5, 600).ceil();
+                        let cw = (tw + 14.0).clamp(24.0, 136.0);
+                        f.add(cw, |ui, r| {
+                            let box_r = rect(r.x, r.cy() - 11.0, r.w, 22.0);
+                            ui.p.fill(box_r, 7.0, if accent { c.accent.alpha(0.20) } else { c.track });
+                            ui.p.stroke(box_r, 7.0, 1.0, if accent { c.accent.alpha(0.55) } else { c.line });
+                            ui.center(&label, box_r, 11.5, 600, if accent { c.accent } else { c.text });
+                        });
+                    }
+                    f.gap(4.0);
+                }
+            }
             if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
@@ -661,7 +695,30 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            if let Some(l) = st.keyboard.layout() {
+            if st.cfg.status.keyboard != Shows::Never && st.unikey.available {
+                let badge = st.unikey.badge();
+                let active = st.unikey.enabled;
+                let tip = st.unikey.tooltip();
+                chunk(f, tr("Keyboard language"), st.unikey.mode_name().into(), Some(tip), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
+                    let bw = (f.wide(badge, 12.0, 700).ceil() + 12.0).max(24.0);
+                    if f.down {
+                        f.add(22.0, |ui, r| {
+                            let box_r = r.center(r.w - 10.0, 20.0);
+                            ui.p.fill(box_r, 6.0, if active { c.accent } else { c.track });
+                            ui.center(badge, box_r, 11.5, 700, if active { c.on_accent } else { c.dim });
+                        });
+                    } else {
+                        f.add(bw, |ui, r| {
+                            let box_r = rect(r.x, r.cy() - 10.5, r.w, 21.0);
+                            ui.p.fill(box_r, 6.5, if active { c.accent } else { c.track });
+                            if !active {
+                                ui.p.stroke(box_r, 6.5, 1.0, c.line);
+                            }
+                            ui.center(badge, box_r, 12.0, 700, if active { c.on_accent } else { c.dim });
+                        });
+                    }
+                });
+            } else if let Some(l) = st.keyboard.layout() {
                 chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
                     // As wide as the widest of them, so that the clock stays where it is.
                     let widest = st.keyboard.layouts.iter().map(|l| l.short.as_str()).max_by(|a, b| f.wide(a, 12.5, 600).total_cmp(&f.wide(b, 12.5, 600)));

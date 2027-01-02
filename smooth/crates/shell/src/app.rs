@@ -64,6 +64,8 @@ pub enum Tick {
     Stats,
     /// Something the pill shows has run out.
     Pill,
+    /// Live taskbar keycaster chips have timed out.
+    Keycaster,
     /// The pause was more than the gap between two songs.
     Song,
     Windows,
@@ -349,7 +351,7 @@ pub struct App {
     /// The taskbar of Explorer that knows of us.
     explorer: isize,
     rooms: taskbar::Rooms,
-    visible: bool,
+    pub(crate) visible: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
     /// The player whose sound moves the bars.
@@ -606,6 +608,8 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.st.unikey.reload();
+        a.take_keys();
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
@@ -979,6 +983,11 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
+            Tick::Keycaster => {
+                if self.st.keycaster.expire(Instant::now()) {
+                    self.dirty |= topic::KEYBOARD;
+                }
+            }
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Banner => {
@@ -1347,6 +1356,7 @@ impl App {
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Unikey => self.reload_unikey(),
             Ev::Drop(h, load, at, files, pictures, text) => self.dropped(h, load, at, files, pictures, text),
             Ev::Drag(h, load, at) => self.dragged(h, load, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -1474,6 +1484,22 @@ impl App {
             self.say(tr("Keyboard language"), tr("That did not work"));
         }
         self.dirty |= topic::KEYBOARD;
+    }
+    /// Reload WinRust UniKey status + Keycaster preference from `%APPDATA%\WinRust\unikey.ini`.
+    pub fn reload_unikey(&mut self) {
+        let (changed, ime_changed) = self.st.unikey.reload();
+        if !self.st.unikey.keycaster && self.st.keycaster.clear() {
+            self.cancel(Tick::Keycaster);
+        }
+        self.take_keys();
+        if ime_changed && self.st.cfg.status.keyboard_pill {
+            let mode = self.st.unikey.mode_name();
+            let state = if self.st.unikey.enabled { tr("On") } else { tr("Off") };
+            self.hint(crate::ui::g::KEYBOARD, mode, state);
+        }
+        if changed {
+            self.dirty |= topic::KEYBOARD;
+        }
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -2277,7 +2303,7 @@ impl App {
             self.volume_shown();
         }
     }
-    fn take_keys(&self) {
+    pub(crate) fn take_keys(&self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
         let win_only = !self.run.trial && self.game && g.win_key;
@@ -2295,16 +2321,19 @@ impl App {
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
+        let keycaster = on && self.visible && self.st.unikey.keycaster;
+        keys::KEYCASTER.store(keycaster, Relaxed);
         let shell_tools = on
             && (crate::acts::resolve_tool(&self.st.cfg.tools, smooth_core::config::Tool::Files).is_some()
                 || crate::acts::resolve_tool(&self.st.cfg.tools, smooth_core::config::Tool::Settings).is_some());
         keys::SHELL_TOOLS.store(shell_tools, Relaxed);
         keys::NO_EXPLORER.store(on && taskbar::main_bar() == 0, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || keycaster || on && (g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
         }
+        keys::sync();
     }
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {

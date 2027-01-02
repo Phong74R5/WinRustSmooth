@@ -1952,6 +1952,16 @@ impl App {
                     wins::activate(h);
                 }
             }
+            Key::Stroke(vk, mods) => {
+                if self.st.unikey.keycaster && self.visible && !self.game {
+                    let masked = crate::unikey::focus_is_password();
+                    if self.st.keycaster.push(vk, mods, Instant::now(), masked) {
+                        self.cancel(Tick::Keycaster);
+                        self.after(Tick::Keycaster, crate::unikey::Keycaster::HOLD.as_millis() as u64 + 50);
+                        self.dirty |= topic::KEYBOARD;
+                    }
+                }
+            }
         }
     }
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.

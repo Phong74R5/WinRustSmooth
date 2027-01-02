@@ -209,7 +209,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::StartList | Op::StartGroups => startmenu_rows::toggle(op, _hwnd),
-        Op::ImeEnabled | Op::ImeModernTone | Op::ImeAutoRestore => ime::toggle(op),
+        Op::ImeEnabled | Op::ImeModernTone | Op::ImeAutoRestore | Op::ImeKeycaster => ime::toggle(op),
         _ => {}
     }
 }

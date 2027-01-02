@@ -39,14 +39,14 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, ChangeWindowMessageFilterEx, CreateIconIndirect, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, FindWindowW,
-    GetCursorPos, GetForegroundWindow, GetMessageW, HHOOK, HICON, ICONINFO, KBDLLHOOKSTRUCT,
-    LLKHF_INJECTED, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW,
-    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-    SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu,
-    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_COMMAND,
-    WM_CONTEXTMENU, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NULL,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    GetCursorPos, GetForegroundWindow, GetMessageW, HHOOK, HICON, HWND_BROADCAST, ICONINFO,
+    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+    MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SetForegroundWindow, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY,
+    TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_APP, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 const INJECT_TAG: usize = 0x5253_564E; // "RSVN"
@@ -74,6 +74,7 @@ struct AppState {
     taskbar_msg: u32,
     style_msg: u32,
     reload_msg: u32,
+    state_msg: u32,
     // Ctrl+Shift clean chord state
     ctrl_down: bool,
     shift_down: bool,
@@ -396,11 +397,29 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
     }
 }
 
+fn notify_state(st: &AppState) {
+    if st.state_msg != 0 {
+        let method_idx = InputMethod::ALL
+            .iter()
+            .position(|m| *m == st.cfg.method)
+            .unwrap_or(0);
+        unsafe {
+            PostMessageW(
+                HWND_BROADCAST,
+                st.state_msg,
+                usize::from(st.cfg.enabled),
+                method_idx as isize,
+            );
+        }
+    }
+}
+
 fn toggle_enabled(st: &mut AppState) {
     st.cfg.enabled = !st.cfg.enabled;
     st.reset_engines();
     st.cfg.save();
     update_tray(st, NIM_MODIFY);
+    notify_state(st);
 }
 
 /// Draws a crisp 32x32 rounded badge icon ('V' red for Vietnamese, 'E' blue-slate for English).
@@ -632,6 +651,7 @@ fn apply_menu_command(id: usize) {
             st.sync_active_icon();
             st.cfg.save();
             update_tray(st, NIM_MODIFY);
+            notify_state(st);
             return;
         }
         match id {
@@ -648,11 +668,13 @@ fn apply_menu_command(id: usize) {
                 st.cfg.hotkey = ToggleHotkey::CtrlShift;
                 st.cfg.save();
                 update_tray(st, NIM_MODIFY);
+                notify_state(st);
             }
             IDM_HK_ALTZ => {
                 st.cfg.hotkey = ToggleHotkey::AltZ;
                 st.cfg.save();
                 update_tray(st, NIM_MODIFY);
+                notify_state(st);
             }
             IDM_EXIT => should_quit = true,
             _ => {}
@@ -798,6 +820,7 @@ fn main() {
         let taskbar_msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
         let style_msg = RegisterWindowMessageW(wide("WinRustStyleChanged").as_ptr());
         let reload_msg = RegisterWindowMessageW(wide("WinRustUniKeyReload").as_ptr());
+        let state_msg = RegisterWindowMessageW(wide("WinRustUniKeyState").as_ptr());
 
         // Allow Limited-privilege Smooth tray, Settings & Start Menu to deliver messages across UIPI.
         ChangeWindowMessageFilterEx(hwnd, WM_TRAY, MSGFLT_ALLOW, null_mut());
@@ -824,12 +847,14 @@ fn main() {
             taskbar_msg,
             style_msg,
             reload_msg,
+            state_msg,
             ctrl_down: false,
             shift_down: false,
             combo_armed: false,
             combo_dirtied: false,
         };
         update_tray(&state, NIM_ADD);
+        notify_state(&state);
         STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
         let kb_hook: HHOOK = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), hinst, 0);

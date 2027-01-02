@@ -92,6 +92,9 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Only(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
+            | Act::UnikeyToggle
+            | Act::UnikeyMethod(_)
+            | Act::UnikeyKeycaster
     )
 }
 
@@ -180,6 +183,39 @@ impl App {
             Act::Close => self.close(true),
             // The menu has the keyboard at the moment.
             Act::Keyboard(id) => self.type_with(if self.before != 0 { self.before } else { wins::foreground() }, id),
+            Act::UnikeyToggle => {
+                self.st.unikey.available = true;
+                self.st.unikey.enabled = !self.st.unikey.enabled;
+                self.st.unikey.save_and_notify();
+                if self.st.cfg.status.keyboard_pill {
+                    let state = if self.st.unikey.enabled { tr("On") } else { tr("Off") };
+                    self.hint(crate::ui::g::KEYBOARD, self.st.unikey.mode_name(), state);
+                }
+                self.dirty |= topic::KEYBOARD;
+            }
+            Act::UnikeyMethod(idx) => {
+                if idx < crate::unikey::METHODS.len() {
+                    self.st.unikey.available = true;
+                    self.st.unikey.method = idx;
+                    self.st.unikey.enabled = true;
+                    self.st.unikey.save_and_notify();
+                    if self.st.cfg.status.keyboard_pill {
+                        self.hint(crate::ui::g::KEYBOARD, self.st.unikey.mode_name(), tr("On"));
+                    }
+                    self.dirty |= topic::KEYBOARD;
+                }
+            }
+            Act::UnikeyKeycaster => {
+                self.st.unikey.available = true;
+                self.st.unikey.keycaster = !self.st.unikey.keycaster;
+                if !self.st.unikey.keycaster {
+                    self.st.keycaster.clear();
+                    self.cancel(Tick::Keycaster);
+                }
+                self.st.unikey.save_and_notify();
+                self.take_keys();
+                self.dirty |= topic::KEYBOARD;
+            }
 
             Act::App(id) if at.slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.several == Several::Show && self.windows_of(&id, at.monitor).len() > 1 => {
                 let w = What::Windows(id);

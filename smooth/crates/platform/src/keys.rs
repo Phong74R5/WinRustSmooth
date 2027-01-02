@@ -50,7 +50,15 @@ pub enum Key {
     TaskView,
     /// Ctrl+Win+Left (-1), Ctrl+Win+Right (+1), Ctrl+Win+D (+2 new), Ctrl+Win+F4 (-2 close) in Mode 2.
     Desk(i8),
+    /// Physical keystroke for live taskbar keycaster display: `(vk, mods)`.
+    Stroke(u16, u8),
 }
+
+pub const MOD_CTRL: u8 = 1 << 0;
+pub const MOD_ALT: u8 = 1 << 1;
+pub const MOD_SHIFT: u8 = 1 << 2;
+pub const MOD_WIN: u8 = 1 << 3;
+pub const MOD_CAPS: u8 = 1 << 4;
 
 /// Handle standalone Win while leaving Win combinations to Windows.
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
@@ -68,6 +76,8 @@ pub static NOTES: AtomicBool = AtomicBool::new(false);
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 /// Whether anybody wants to know of `Key::Lock`.
 pub static LOCKS: AtomicBool = AtomicBool::new(false);
+/// Whether live keystrokes should be forwarded to the taskbar keycaster.
+pub static KEYCASTER: AtomicBool = AtomicBool::new(false);
 /// Route Win+E and Win+I to Smooth's configured / bundled WinRust tools.
 pub static SHELL_TOOLS: AtomicBool = AtomicBool::new(false);
 /// True while Explorer's taskbar is absent so Smooth handles Win+D/R/L/P/Arrows directly.
@@ -571,6 +581,22 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     }
                 }
                 let h = Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) };
+                if KEYCASTER.load(Relaxed)
+                    && down
+                    && !injected
+                    && !matches!(
+                        v,
+                        VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_CONTROL | VK_LMENU | VK_RMENU | VK_MENU | VK_LWIN | VK_RWIN
+                    )
+                {
+                    let mut mods = 0u8;
+                    if h.ctrl { mods |= MOD_CTRL; }
+                    if h.alt { mods |= MOD_ALT; }
+                    if h.shift { mods |= MOD_SHIFT; }
+                    if h.win { mods |= MOD_WIN; }
+                    if GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0 { mods |= MOD_CAPS; }
+                    STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Stroke(vk, mods))));
+                }
                 let language = LANGUAGE.load(Relaxed);
                 if language > 0 && may_change_language(vk, down, h, language > 1) {
                     STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Language)));
@@ -653,6 +679,7 @@ const FLAG_LOCKS: u32 = 1 << 11;
 const FLAG_SHELL_TOOLS: u32 = 1 << 12;
 const FLAG_NO_EXPLORER: u32 = 1 << 13;
 const FLAG_ACTIVE: u32 = 1 << 14;
+const FLAG_KEYCASTER: u32 = 1 << 15;
 
 static IS_BROKER: AtomicBool = AtomicBool::new(false);
 static CLIENT_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -689,6 +716,7 @@ fn pack_flags(active: bool) -> u32 {
     if SHELL_TOOLS.load(Relaxed) { f |= FLAG_SHELL_TOOLS; }
     if NO_EXPLORER.load(Relaxed) { f |= FLAG_NO_EXPLORER; }
     if active { f |= FLAG_ACTIVE; }
+    if KEYCASTER.load(Relaxed) { f |= FLAG_KEYCASTER; }
     f
 }
 
@@ -706,6 +734,7 @@ fn unpack_flags(f: u32) {
     LOCKS.store(f & FLAG_LOCKS != 0, Relaxed);
     SHELL_TOOLS.store(f & FLAG_SHELL_TOOLS != 0, Relaxed);
     NO_EXPLORER.store(f & FLAG_NO_EXPLORER != 0, Relaxed);
+    KEYCASTER.store(f & FLAG_KEYCASTER != 0, Relaxed);
 }
 
 fn encode_key(k: Key) -> (usize, isize) {
@@ -731,6 +760,7 @@ fn encode_key(k: Key) -> (usize, isize) {
         Key::Native(vk, shift) => (19 | ((shift as usize) << 8), vk as isize),
         Key::TaskView => (20, 0),
         Key::Desk(cmd) => (21, cmd as isize),
+        Key::Stroke(vk, mods) => (22 | ((mods as usize) << 8), vk as isize),
     }
 }
 
@@ -760,6 +790,7 @@ fn decode_key(w: usize, l: isize) -> Option<Key> {
         19 => Some(Key::Native(l as u16, b1)),
         20 => Some(Key::TaskView),
         21 => Some(Key::Desk(l as i8)),
+        22 => Some(Key::Stroke(l as u16, ((w >> 8) & 0xff) as u8)),
         _ => None,
     }
 }
@@ -1772,6 +1803,8 @@ mod tests {
             Key::TaskView,
             Key::Desk(-1),
             Key::Desk(2),
+            Key::Stroke(VK_C.0, MOD_CTRL),
+            Key::Stroke(VK_S.0, MOD_CTRL | MOD_SHIFT | MOD_CAPS),
         ];
         for k in all {
             let (w, l) = encode_key(k);

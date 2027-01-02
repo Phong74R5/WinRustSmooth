@@ -367,6 +367,12 @@ pub enum Act {
     Quiet(bool),
     /// Type with this layout.
     Keyboard(isize),
+    /// Toggle WinRust UniKey on/off.
+    UnikeyToggle,
+    /// Select one of the 13 built-in WinRust UniKey world input methods.
+    UnikeyMethod(usize),
+    /// Toggle live keystroke display (Keycaster) on Smooth's taskbar.
+    UnikeyKeycaster,
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -682,6 +688,9 @@ pub struct State {
     /// What the keyboard types; without any layouts while nobody wants to know.
     pub keyboard: os::keyboard::Now,
     pub keyboard_until: Option<Instant>,
+    /// WinRust UniKey multi-language IME status and live taskbar Keycaster buffer.
+    pub unikey: crate::unikey::UnikeyState,
+    pub keycaster: crate::unikey::Keycaster,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -903,6 +912,8 @@ impl State {
             in_use: Default::default(),
             keyboard: Default::default(),
             keyboard_until: None,
+            unikey: Default::default(),
+            keycaster: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
             gpu: Default::default(),

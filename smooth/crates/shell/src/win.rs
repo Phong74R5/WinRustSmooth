@@ -96,6 +96,8 @@ pub enum Ev {
     Drop(isize, crate::drop::Load, (i32, i32), Vec<String>, Vec<Vec<u8>>, Option<String>),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
+    /// WinRust UniKey config or active mode changed externally (hotkey, tray, or Settings).
+    Unikey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +146,7 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
-    static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+    static IDS: Cell<[u32; 5]> = const { Cell::new([0; 5]) };
     /// Tells us about the keyboard on the screen while we want it there.
     static PANE: RefCell<Option<(IFrameworkInputPane, u32)>> = const { RefCell::new(None) };
 }
@@ -213,7 +215,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             let _ = ClientToScreen(h, &mut p);
             (p.x, p.y)
         };
-        let [shell, explorer, call] = IDS.get();
+        let [shell, explorer, call, unikey_reload, unikey_state] = IDS.get();
         match m {
             WM_MOUSEMOVE => {
                 let_click_take_front(h);
@@ -387,6 +389,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
             _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else { Call::Show })),
+            _ if (m == unikey_reload && unikey_reload != 0) || (m == unikey_state && unikey_state != 0) => push(Ev::Unikey),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -401,7 +404,13 @@ const ENERGY_SAVER: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_44665544000
 pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
-        IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);
+        IDS.set([
+            RegisterWindowMessageW(w!("SHELLHOOK")),
+            RegisterWindowMessageW(w!("TaskbarCreated")),
+            call_message(),
+            RegisterWindowMessageW(w!("WinRustUniKeyReload")),
+            RegisterWindowMessageW(w!("WinRustUniKeyState")),
+        ]);
         for name in [CLASS, HOST] {
             let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             if RegisterClassW(&wc) == 0 {
@@ -762,13 +771,13 @@ mod tests {
         };
         assert_eq!((ask(10), ask(20)), ((true, icon), (false, [1, 2, 3, 4])));
         // What is not sent by Windows is not touched, wherever it points to.
-        IDS.set([0xc123, 0, 0]);
+        IDS.set([0xc123, 0, 0, 0, 0]);
         let mut q = MinRect { window: 10, rect: [0; 4] };
         for l in [0, 8, &raw mut q as isize] {
             let done = unsafe { listener(HWND::default(), 0xc123, WPARAM(HSHELL_GETMINRECT as usize), LPARAM(l)) };
             assert_eq!((done.0, q.rect), (0, [0; 4]));
         }
-        IDS.set([0; 3]);
+        IDS.set([0; 5]);
         aim(vec![]);
     }
     #[test]

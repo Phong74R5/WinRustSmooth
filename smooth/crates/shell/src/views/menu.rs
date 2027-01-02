@@ -262,8 +262,27 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             DateShows::ALL.iter().map(|d| line(*d)).collect()
         }
         Menu::Keyboard => {
+            let mut v: Vec<Option<Item>> = vec![];
+            if st.unikey.available {
+                let state = if st.unikey.enabled { tr("On") } else { tr("Off") };
+                let toggle_lbl = format!("WinRust UniKey · {state} ({})", st.unikey.hotkey_label());
+                v.push(i(if st.unikey.enabled { g::CHECK } else { NONE }, &toggle_lbl, Act::UnikeyToggle));
+                let kc_state = if st.unikey.keycaster { tr("On") } else { tr("Off") };
+                let kc_lbl = format!("Keycaster · {kc_state}");
+                v.push(i(if st.unikey.keycaster { g::CHECK } else { NONE }, &kc_lbl, Act::UnikeyKeycaster));
+                v.push(None);
+                for (idx, m) in crate::unikey::METHODS.iter().enumerate() {
+                    let chosen = st.unikey.enabled && st.unikey.method == idx;
+                    v.push(i(if chosen { g::CHECK } else { NONE }, m.display_name, Act::UnikeyMethod(idx)));
+                }
+            }
             let now = &st.keyboard;
-            let mut v: Vec<_> = now.layouts.iter().map(|l| i(if l.id == now.id { g::CHECK } else { NONE }, &l.name, Act::Keyboard(l.id))).collect();
+            if !now.layouts.is_empty() {
+                if !v.is_empty() {
+                    v.push(None);
+                }
+                v.extend(now.layouts.iter().map(|l| i(if l.id == now.id { g::CHECK } else { NONE }, &l.name, Act::Keyboard(l.id))));
+            }
             v.extend([None, i(g::SETTINGS, tr("Language settings"), Act::Url("ms-settings:regionlanguage".into()))]);
             v
         }
