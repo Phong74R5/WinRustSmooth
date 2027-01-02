@@ -491,6 +491,52 @@ fn remove_tray(hwnd: HWND) {
     }
 }
 
+fn is_vietnamese_ui() -> bool {
+    let parse = |raw: &str| -> Option<bool> {
+        let s = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim().to_ascii_lowercase();
+        if s.is_empty() || s == "auto" {
+            None
+        } else {
+            Some(s.starts_with("vi"))
+        }
+    };
+    for root_var in ["APPDATA", "ProgramData"] {
+        if let Some(root) = std::env::var_os(root_var) {
+            let p = std::path::PathBuf::from(root).join("WinRust").join("lang.txt");
+            if let Ok(text) = std::fs::read_to_string(p) {
+                if !text.trim().is_empty() {
+                    if let Some(is_vi) = parse(&text) {
+                        return is_vi;
+                    }
+                    return (unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF) == 0x2A;
+                }
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let cfg = std::path::PathBuf::from(local).join("Smooth").join("config.toml");
+        if let Ok(text) = std::fs::read_to_string(cfg) {
+            let mut in_general = false;
+            for line in text.lines() {
+                let t = line.trim();
+                if t.starts_with('[') && t.ends_with(']') {
+                    in_general = t.eq_ignore_ascii_case("[general]");
+                } else if in_general {
+                    if let Some((k, v)) = t.split_once('=') {
+                        if k.trim() == "language" {
+                            let val = v.trim().trim_matches('"').trim_matches('\'');
+                            if let Some(is_vi) = parse(val) {
+                                return is_vi;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF) == 0x2A
+}
+
 /// Displays the popup menu WITHOUT holding any RefCell borrow on `STATE` (TrackPopupMenu runs a modal loop).
 fn show_tray_menu(hwnd: HWND, cfg: &Config) -> usize {
     unsafe {
@@ -500,14 +546,19 @@ fn show_tray_menu(hwnd: HWND, cfg: &Config) -> usize {
             ToggleHotkey::CtrlShift => "Ctrl+Shift",
             ToggleHotkey::AltZ => "Alt+Z",
         };
-        let t_toggle = wide(&format!("Bật gõ Tiếng Việt ({hk_str})"));
-        let t_telex = wide("Kiểu gõ: Telex");
-        let t_vni = wide("Kiểu gõ: VNI");
-        let t_modern = wide("Bỏ dấu kiểu mới (oà, uý)");
-        let t_restore = wide("Tự khôi phục từ tiếng Anh");
-        let t_hk1 = wide("Phím chuyển: Ctrl + Shift");
-        let t_hk2 = wide("Phím chuyển: Alt + Z");
-        let t_exit = wide("Thoát WinRust UniKey");
+        let vi = is_vietnamese_ui();
+        let t_toggle = wide(&if vi {
+            format!("Bật gõ Tiếng Việt ({hk_str})")
+        } else {
+            format!("Enable Vietnamese input ({hk_str})")
+        });
+        let t_telex = wide(if vi { "Kiểu gõ: Telex" } else { "Input method: Telex" });
+        let t_vni = wide(if vi { "Kiểu gõ: VNI" } else { "Input method: VNI" });
+        let t_modern = wide(if vi { "Bỏ dấu kiểu mới (oà, uý)" } else { "Modern tone placement (oà, uý)" });
+        let t_restore = wide(if vi { "Tự khôi phục từ tiếng Anh" } else { "Auto-restore English words" });
+        let t_hk1 = wide(if vi { "Phím chuyển: Ctrl + Shift" } else { "Switch hotkey: Ctrl + Shift" });
+        let t_hk2 = wide(if vi { "Phím chuyển: Alt + Z" } else { "Switch hotkey: Alt + Z" });
+        let t_exit = wide(if vi { "Thoát WinRust UniKey" } else { "Exit WinRust UniKey" });
 
         AppendMenuW(menu, chk(cfg.enabled), IDM_TOGGLE, t_toggle.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());

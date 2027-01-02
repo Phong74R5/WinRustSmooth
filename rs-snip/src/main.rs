@@ -11,6 +11,7 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM,
 };
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
@@ -180,8 +181,167 @@ fn sc(v: f32, scale: f32) -> i32 {
     (v * scale).round() as i32
 }
 
-fn build_toolbar(primary: BoxRect, scale: f32) -> (BoxRect, f32, [ToolbarButton; 4]) {
-    let bw = [sc(84.0, scale), sc(94.0, scale), sc(106.0, scale), sc(36.0, scale)];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UiLang {
+    En,
+    Vi,
+    Ru,
+    Ja,
+    Zh,
+    ZhTw,
+    Ko,
+    De,
+    Fr,
+    Es,
+    Pt,
+    Pl,
+    Tr,
+    Uk,
+    Cs,
+    Ar,
+}
+
+impl UiLang {
+    fn parse(raw: &str) -> Option<Self> {
+        let s = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim().to_ascii_lowercase().replace('_', "-");
+        if s.is_empty() || s == "auto" {
+            return None;
+        }
+        if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
+            return Some(Self::ZhTw);
+        }
+        Some(match s.get(..2) {
+            Some("vi") => Self::Vi,
+            Some("ru") => Self::Ru,
+            Some("ja") => Self::Ja,
+            Some("zh") => Self::Zh,
+            Some("ko") => Self::Ko,
+            Some("de") => Self::De,
+            Some("fr") => Self::Fr,
+            Some("es") => Self::Es,
+            Some("pt") => Self::Pt,
+            Some("pl") => Self::Pl,
+            Some("tr") => Self::Tr,
+            Some("uk") => Self::Uk,
+            Some("cs") => Self::Cs,
+            Some("ar") => Self::Ar,
+            _ => Self::En,
+        })
+    }
+
+    fn from_langid(id: u16) -> Self {
+        match id & 0x3FF {
+            0x2A => Self::Vi,
+            0x19 => Self::Ru,
+            0x11 => Self::Ja,
+            0x04 if matches!(id >> 10, 1 | 3 | 5) => Self::ZhTw,
+            0x04 => Self::Zh,
+            0x12 => Self::Ko,
+            0x07 => Self::De,
+            0x0C => Self::Fr,
+            0x0A => Self::Es,
+            0x16 => Self::Pt,
+            0x15 => Self::Pl,
+            0x1F => Self::Tr,
+            0x22 => Self::Uk,
+            0x05 => Self::Cs,
+            0x01 => Self::Ar,
+            _ => Self::En,
+        }
+    }
+
+    fn toolbar_labels(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Vi => ("Vùng", "Cửa sổ", "Toàn màn"),
+            Self::En => ("Region", "Window", "Fullscreen"),
+            Self::Ru => ("Область", "Окно", "Весь экран"),
+            Self::Ja => ("範囲", "ウィンドウ", "全画面"),
+            Self::Zh => ("区域", "窗口", "全屏"),
+            Self::ZhTw => ("區域", "視窗", "全螢幕"),
+            Self::Ko => ("영역", "창", "전체 화면"),
+            Self::De => ("Bereich", "Fenster", "Vollbild"),
+            Self::Fr => ("Zone", "Fenêtre", "Plein écran"),
+            Self::Es => ("Región", "Ventana", "Pantalla"),
+            Self::Pt => ("Região", "Janela", "Tela cheia"),
+            Self::Pl => ("Obszar", "Okno", "Pełny ekran"),
+            Self::Tr => ("Bölge", "Pencere", "Tam ekran"),
+            Self::Uk => ("Область", "Вікно", "Весь екран"),
+            Self::Cs => ("Oblast", "Okno", "Obrazovka"),
+            Self::Ar => ("منطقة", "نافذة", "ملء الشاشة"),
+        }
+    }
+}
+
+fn parse_smooth_general_language(toml: &str) -> Option<String> {
+    let mut in_general = false;
+    for raw in toml.lines() {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_general = trimmed.eq_ignore_ascii_case("[general]");
+            continue;
+        }
+        if in_general {
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim() == "language" {
+                    let val = v.trim().trim_matches('"').trim_matches('\'');
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn read_lang_file(path: PathBuf) -> Option<Option<UiLang>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let trimmed = text.strip_prefix('\u{feff}').unwrap_or(&text).trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(UiLang::parse(trimmed))
+}
+
+fn resolve_ui_lang() -> UiLang {
+    // 1. User WinRust language preference (%APPDATA%\WinRust\lang.txt)
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        if let Some(choice) = read_lang_file(PathBuf::from(appdata).join("WinRust").join("lang.txt")) {
+            return choice.unwrap_or_else(|| UiLang::from_langid(unsafe { GetUserDefaultUILanguage() }));
+        }
+    }
+    // 2. Machine WinRust language preference (%ProgramData%\WinRust\lang.txt)
+    if let Some(pd) = std::env::var_os("ProgramData") {
+        if let Some(choice) = read_lang_file(PathBuf::from(pd).join("WinRust").join("lang.txt")) {
+            return choice.unwrap_or_else(|| UiLang::from_langid(unsafe { GetUserDefaultUILanguage() }));
+        }
+    }
+    // 3. Smooth Topbar config (%LOCALAPPDATA%\Smooth\config.toml)
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let cfg = PathBuf::from(local).join("Smooth").join("config.toml");
+        if let Ok(text) = std::fs::read_to_string(cfg) {
+            if let Some(code) = parse_smooth_general_language(&text) {
+                if let Some(lang) = UiLang::parse(&code) {
+                    return lang;
+                }
+            }
+        }
+    }
+    // 4. Windows display language fallback
+    UiLang::from_langid(unsafe { GetUserDefaultUILanguage() })
+}
+
+fn btn_width_for(label: &str, min_w: f32, scale: f32) -> i32 {
+    let est = 40.0 + (label.chars().count() as f32) * 7.8;
+    sc(est.max(min_w), scale)
+}
+
+fn build_toolbar_for_lang(primary: BoxRect, scale: f32, lang: UiLang) -> (BoxRect, f32, [ToolbarButton; 4]) {
+    let (l_region, l_window, l_full) = lang.toolbar_labels();
+    let bw = [
+        btn_width_for(l_region, 84.0, scale),
+        btn_width_for(l_window, 94.0, scale),
+        btn_width_for(l_full, 108.0, scale),
+        sc(36.0, scale),
+    ];
     let gap = sc(5.0, scale);
     let div_gap = sc(12.0, scale);
     let pad_x = sc(8.0, scale);
@@ -212,12 +372,16 @@ fn build_toolbar(primary: BoxRect, scale: f32) -> (BoxRect, f32, [ToolbarButton;
     let r3 = BoxRect { left: x, top: y, right: x + bw[3], bottom: y + bh };
 
     let btns = [
-        ToolbarButton { rect: r0, label: "Vùng", kind: BtnKind::Region },
-        ToolbarButton { rect: r1, label: "Cửa sổ", kind: BtnKind::Window },
-        ToolbarButton { rect: r2, label: "Toàn màn", kind: BtnKind::Fullscreen },
+        ToolbarButton { rect: r0, label: l_region, kind: BtnKind::Region },
+        ToolbarButton { rect: r1, label: l_window, kind: BtnKind::Window },
+        ToolbarButton { rect: r2, label: l_full, kind: BtnKind::Fullscreen },
         ToolbarButton { rect: r3, label: "", kind: BtnKind::Cancel },
     ];
     (bar, divider_x, btns)
+}
+
+fn build_toolbar(primary: BoxRect, scale: f32) -> (BoxRect, f32, [ToolbarButton; 4]) {
+    build_toolbar_for_lang(primary, scale, resolve_ui_lang())
 }
 
 unsafe fn create_rounded_rect_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> *mut GpPath {
@@ -1185,5 +1349,23 @@ mod tests {
         assert!((bar2.left + bar2.right - 2560).abs() <= 2);
         assert!(btns2[3].rect.right <= bar2.right);
         assert!(btns1[0].rect.left >= bar1.left);
+    }
+
+    #[test]
+    fn toolbar_follows_selected_ui_language() {
+        let mon = BoxRect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let (_, _, en) = build_toolbar_for_lang(mon, 1.0, UiLang::En);
+        assert_eq!((en[0].label, en[1].label, en[2].label), ("Region", "Window", "Fullscreen"));
+        let (_, _, vi) = build_toolbar_for_lang(mon, 1.0, UiLang::Vi);
+        assert_eq!((vi[0].label, vi[1].label, vi[2].label), ("Vùng", "Cửa sổ", "Toàn màn"));
+        assert_eq!(UiLang::parse("auto"), None);
+        assert_eq!(UiLang::parse("en"), Some(UiLang::En));
+        assert_eq!(UiLang::parse("vi-VN"), Some(UiLang::Vi));
+        assert_eq!(UiLang::from_langid(0x0409), UiLang::En);
+        assert_eq!(UiLang::from_langid(0x042A), UiLang::Vi);
+        assert_eq!(
+            parse_smooth_general_language("[general]\nlanguage = \"en\"\n[look]\ntheme = \"dark\"\n").as_deref(),
+            Some("en")
+        );
     }
 }
