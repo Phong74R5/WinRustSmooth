@@ -69,10 +69,10 @@ pub(crate) fn bar_up() -> bool {
     }
 }
 
-/// The bar's program runs in this session, with its window or before it: it holds this mutex from its start to its end.
+/// The bar's main UI process runs in this session (never fooled by smooth.exe --watch or --key-hook).
 pub(crate) fn bar_running() -> bool {
     if using_smooth() {
-        !winrust_common::proc::pids("smooth.exe").is_empty()
+        mutex_held(r"Local\WinRustSmoothBarMain")
     } else {
         mutex_held(r"Local\topbar-single")
     }
@@ -316,7 +316,8 @@ pub(crate) fn supervise() {
             }
         }
         if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
-        if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
+        let miss_limit = if using_smooth() { 2 } else { 6 };
+        if misses >= miss_limit && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) {
             if !bar.allow(Instant::now()) {
                 log("shell: bar keeps dying, system shell restored");
                 // bar will not stay up: hand the session to explorer so the user is never left with nothing

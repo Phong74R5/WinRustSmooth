@@ -813,6 +813,16 @@ impl App {
                 self.close(false);
                 crate::pick::colour(&self.link);
             }
+            Act::RestartBar => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let pid = std::process::id().to_string();
+                    let target = exe.to_string_lossy().into_owned();
+                    let _ = std::process::Command::new(&exe)
+                        .args(["--handover", &pid, &target])
+                        .spawn();
+                }
+                self.quit();
+            }
             Act::Quit => self.quit(),
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();

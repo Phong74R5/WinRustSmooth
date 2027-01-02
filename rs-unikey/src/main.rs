@@ -1,13 +1,17 @@
 #![windows_subsystem = "windows"]
-//! rs-unikey: lightweight native Rust Vietnamese IME (Telex & VNI) for WinRustSmooth.
-//! Runs cleanly at Highest or Limited privilege, works across normal and Admin windows,
-//! uses differential SendInput (KEYEVENTF_UNICODE), and exposes a minimal V/E tray icon.
+//! rs-unikey: lightweight native Rust multi-language IME for WinRustSmooth.
+//! Supports Vietnamese (Telex & VNI), Japanese (Hiragana & Katakana), Korean (2-Beolsik Hangul),
+//! Chinese (Pinyin tones), Russian & Ukrainian Phonetic, European Accents, Greek, Arabic, Thai
+//! Kedmanee, and Hindi Devanagari, with 40-language UI localization synced with WinRustSmooth.
 
 mod config;
 mod engine;
+mod i18n;
+mod world;
 
 use config::{Config, InputMethod, ToggleHotkey};
 use engine::{Edit, Engine};
+use world::WorldEngine;
 use std::cell::RefCell;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
@@ -51,27 +55,49 @@ const WM_OPEN_MENU: u32 = WM_APP + 2;
 const TRAY_ID: u32 = 1;
 
 const IDM_TOGGLE: usize = 1001;
-const IDM_TELEX: usize = 1002;
-const IDM_VNI: usize = 1003;
 const IDM_MODERN: usize = 1004;
 const IDM_AUTORESTORE: usize = 1005;
 const IDM_HK_CTRLSHIFT: usize = 1006;
 const IDM_HK_ALTZ: usize = 1007;
 const IDM_EXIT: usize = 1009;
+const IDM_METHOD_BASE: usize = 1100; // 1100..1100+InputMethod::ALL.len()
 
 struct AppState {
     cfg: Config,
     engine: Engine,
+    world: WorldEngine,
     hwnd: HWND,
-    icon_vn: HICON,
+    icon_active_method: InputMethod,
+    icon_active: HICON,
     icon_en: HICON,
     last_fg: HWND,
     taskbar_msg: u32,
+    style_msg: u32,
+    reload_msg: u32,
     // Ctrl+Shift clean chord state
     ctrl_down: bool,
     shift_down: bool,
     combo_armed: bool,
     combo_dirtied: bool,
+}
+
+impl AppState {
+    fn reset_engines(&mut self) {
+        self.engine.reset();
+        self.world.reset();
+    }
+
+    fn sync_active_icon(&mut self) {
+        if self.icon_active_method != self.cfg.method {
+            let (badge, color) = self.cfg.method.badge();
+            let new_icon = create_badge_icon(badge, color);
+            if !self.icon_active.is_null() {
+                unsafe { DestroyIcon(self.icon_active) };
+            }
+            self.icon_active = new_icon;
+            self.icon_active_method = self.cfg.method;
+        }
+    }
 }
 
 thread_local! {
@@ -159,7 +185,7 @@ fn send_edit(edit: &Edit) {
     }
 }
 
-fn vk_to_ascii(vk: u32, shift: bool, caps: bool) -> Option<char> {
+fn vk_to_ascii(vk: u32, shift: bool, caps: bool, include_punct: bool) -> Option<char> {
     match vk {
         0x41..=0x5A => {
             let upper = shift ^ caps;
@@ -167,6 +193,18 @@ fn vk_to_ascii(vk: u32, shift: bool, caps: bool) -> Option<char> {
             Some(base as char)
         }
         0x30..=0x39 if !shift => Some((b'0' + (vk as u8 - 0x30)) as char),
+        0x33 if shift && include_punct => Some('#'),
+        0x36 if shift && include_punct => Some('^'),
+        0xBA if include_punct => Some(if shift { ':' } else { ';' }),
+        0xBB if include_punct => Some(if shift { '+' } else { '=' }),
+        0xBC if include_punct => Some(if shift { '<' } else { ',' }),
+        0xBD if include_punct => Some(if shift { '_' } else { '-' }),
+        0xBE if include_punct => Some(if shift { '>' } else { '.' }),
+        0xBF if include_punct => Some(if shift { '?' } else { '/' }),
+        0xC0 if include_punct => Some(if shift { '~' } else { '`' }),
+        0xDB if include_punct => Some(if shift { '{' } else { '[' }),
+        0xDD if include_punct => Some(if shift { '}' } else { ']' }),
+        0xDE if include_punct => Some(if shift { '"' } else { '\'' }),
         _ => None,
     }
 }
@@ -195,7 +233,7 @@ unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARA
         STATE.with(|cell| {
             if let Ok(mut guard) = cell.try_borrow_mut() {
                 if let Some(st) = guard.as_mut() {
-                    st.engine.reset();
+                    st.reset_engines();
                 }
             }
         });
@@ -300,7 +338,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
 
         // Any system shortcut resets buffer and passes through untouched.
         if ctrl || alt || win {
-            st.engine.reset();
+            st.reset_engines();
             return;
         }
 
@@ -308,7 +346,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
         let fg = unsafe { GetForegroundWindow() };
         if fg != st.last_fg {
             st.last_fg = fg;
-            st.engine.reset();
+            st.reset_engines();
         }
 
         if !st.cfg.enabled {
@@ -316,23 +354,34 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
         }
 
         if vk == VK_BACK as u32 {
-            st.engine.backspace();
+            if st.cfg.method.is_vietnamese() {
+                st.engine.backspace();
+            } else if let Some(edit) = st.world.backspace(st.cfg.method) {
+                pending_edit = Some(edit);
+                swallow = true;
+            }
             return;
         }
 
         if is_word_reset_vk(vk) {
-            st.engine.reset();
+            st.reset_engines();
             return;
         }
 
-        if let Some(ch) = vk_to_ascii(vk, shift, is_caps_on()) {
-            if let Some(edit) = st.engine.feed(ch, &st.cfg) {
+        let want_punct = !st.cfg.method.is_vietnamese();
+        if let Some(ch) = vk_to_ascii(vk, shift, is_caps_on(), want_punct) {
+            let edit = if st.cfg.method.is_vietnamese() {
+                st.engine.feed(ch, &st.cfg)
+            } else {
+                st.world.feed(ch, &st.cfg)
+            };
+            if let Some(edit) = edit {
                 pending_edit = Some(edit);
                 swallow = true;
             }
         } else {
             // Punctuation or unknown printable key breaks the word.
-            st.engine.reset();
+            st.reset_engines();
         }
     });
 
@@ -349,7 +398,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
 
 fn toggle_enabled(st: &mut AppState) {
     st.cfg.enabled = !st.cfg.enabled;
-    st.engine.reset();
+    st.reset_engines();
     st.cfg.save();
     update_tray(st, NIM_MODIFY);
 }
@@ -379,9 +428,10 @@ fn create_badge_icon(letter: &str, rgb: u32) -> HICON {
         let old_p = SelectObject(dc, pen as _);
         RoundRect(dc, 1, 1, SIZE - 1, SIZE - 1, 9, 9);
 
+        let font_h = if letter.chars().count() > 1 { -15 } else { -22 };
         let face = wide("Segoe UI");
         let font = CreateFontW(
-            -22,
+            font_h,
             0,
             0,
             0,
@@ -458,19 +508,23 @@ fn update_tray(st: &AppState, msg: u32) {
     nid.uID = TRAY_ID;
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAY;
-    nid.hIcon = if st.cfg.enabled { st.icon_vn } else { st.icon_en };
-    let method = match st.cfg.method {
-        InputMethod::Telex => "Telex",
-        InputMethod::Vni => "VNI",
-    };
+    nid.hIcon = if st.cfg.enabled { st.icon_active } else { st.icon_en };
     let hk = match st.cfg.hotkey {
         ToggleHotkey::CtrlShift => "Ctrl+Shift",
         ToggleHotkey::AltZ => "Alt+Z",
     };
+    let s = i18n::resolve_ui_lang().strings();
+    let mode_label = if !st.cfg.enabled {
+        s.mode_en
+    } else if st.cfg.method.is_vietnamese() {
+        s.mode_vi
+    } else {
+        st.cfg.method.short_name()
+    };
     let tip = format!(
         "WinRust UniKey: {} ({} | {})",
-        if st.cfg.enabled { "Tiếng Việt" } else { "English" },
-        method,
+        mode_label,
+        st.cfg.method.short_name(),
         hk
     );
     for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
@@ -491,52 +545,6 @@ fn remove_tray(hwnd: HWND) {
     }
 }
 
-fn is_vietnamese_ui() -> bool {
-    let parse = |raw: &str| -> Option<bool> {
-        let s = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim().to_ascii_lowercase();
-        if s.is_empty() || s == "auto" {
-            None
-        } else {
-            Some(s.starts_with("vi"))
-        }
-    };
-    for root_var in ["APPDATA", "ProgramData"] {
-        if let Some(root) = std::env::var_os(root_var) {
-            let p = std::path::PathBuf::from(root).join("WinRust").join("lang.txt");
-            if let Ok(text) = std::fs::read_to_string(p) {
-                if !text.trim().is_empty() {
-                    if let Some(is_vi) = parse(&text) {
-                        return is_vi;
-                    }
-                    return (unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF) == 0x2A;
-                }
-            }
-        }
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let cfg = std::path::PathBuf::from(local).join("Smooth").join("config.toml");
-        if let Ok(text) = std::fs::read_to_string(cfg) {
-            let mut in_general = false;
-            for line in text.lines() {
-                let t = line.trim();
-                if t.starts_with('[') && t.ends_with(']') {
-                    in_general = t.eq_ignore_ascii_case("[general]");
-                } else if in_general {
-                    if let Some((k, v)) = t.split_once('=') {
-                        if k.trim() == "language" {
-                            let val = v.trim().trim_matches('"').trim_matches('\'');
-                            if let Some(is_vi) = parse(val) {
-                                return is_vi;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    (unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF) == 0x2A
-}
-
 /// Displays the popup menu WITHOUT holding any RefCell borrow on `STATE` (TrackPopupMenu runs a modal loop).
 fn show_tray_menu(hwnd: HWND, cfg: &Config) -> usize {
     unsafe {
@@ -546,24 +554,41 @@ fn show_tray_menu(hwnd: HWND, cfg: &Config) -> usize {
             ToggleHotkey::CtrlShift => "Ctrl+Shift",
             ToggleHotkey::AltZ => "Alt+Z",
         };
-        let vi = is_vietnamese_ui();
-        let t_toggle = wide(&if vi {
-            format!("Bật gõ Tiếng Việt ({hk_str})")
+        let s = i18n::resolve_ui_lang().strings();
+        let toggle_label = if cfg.method.is_vietnamese() {
+            format!("{} ({hk_str})", s.enable_vi)
         } else {
-            format!("Enable Vietnamese input ({hk_str})")
-        });
-        let t_telex = wide(if vi { "Kiểu gõ: Telex" } else { "Input method: Telex" });
-        let t_vni = wide(if vi { "Kiểu gõ: VNI" } else { "Input method: VNI" });
-        let t_modern = wide(if vi { "Bỏ dấu kiểu mới (oà, uý)" } else { "Modern tone placement (oà, uý)" });
-        let t_restore = wide(if vi { "Tự khôi phục từ tiếng Anh" } else { "Auto-restore English words" });
-        let t_hk1 = wide(if vi { "Phím chuyển: Ctrl + Shift" } else { "Switch hotkey: Ctrl + Shift" });
-        let t_hk2 = wide(if vi { "Phím chuyển: Alt + Z" } else { "Switch hotkey: Alt + Z" });
-        let t_exit = wide(if vi { "Thoát WinRust UniKey" } else { "Exit WinRust UniKey" });
+            format!("{} ({hk_str})", cfg.method.short_name())
+        };
+        let t_toggle = wide(&toggle_label);
+        let t_telex = wide(s.method_telex);
+        let t_vni = wide(s.method_vni);
+        let t_modern = wide(s.modern_tone);
+        let t_restore = wide(s.auto_restore);
+        let t_hk1 = wide(s.hk_ctrl_shift);
+        let t_hk2 = wide(s.hk_alt_z);
+        let t_exit = wide(s.exit);
 
         AppendMenuW(menu, chk(cfg.enabled), IDM_TOGGLE, t_toggle.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, chk(cfg.method == InputMethod::Telex), IDM_TELEX, t_telex.as_ptr());
-        AppendMenuW(menu, chk(cfg.method == InputMethod::Vni), IDM_VNI, t_vni.as_ptr());
+
+        // Vietnamese input methods (top section)
+        AppendMenuW(menu, chk(cfg.method == InputMethod::Telex), IDM_METHOD_BASE, t_telex.as_ptr());
+        AppendMenuW(menu, chk(cfg.method == InputMethod::Vni), IDM_METHOD_BASE + 1, t_vni.as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+        // World input methods (East Asia, Cyrillic, Europe, Greek, Arabic, Thai, Hindi)
+        for (idx, method) in InputMethod::ALL.iter().enumerate().skip(2) {
+            if matches!(
+                method,
+                InputMethod::RussianPhonetic | InputMethod::ArabicPhonetic
+            ) {
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            }
+            let lbl = wide(method.display_name());
+            AppendMenuW(menu, chk(cfg.method == *method), IDM_METHOD_BASE + idx, lbl.as_ptr());
+        }
+
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, chk(cfg.modern_tone), IDM_MODERN, t_modern.as_ptr());
         AppendMenuW(menu, chk(cfg.auto_restore_english), IDM_AUTORESTORE, t_restore.as_ptr());
@@ -599,20 +624,18 @@ fn apply_menu_command(id: usize) {
     STATE.with(|cell| {
         let Ok(mut guard) = cell.try_borrow_mut() else { return };
         let Some(st) = guard.as_mut() else { return };
+        if id >= IDM_METHOD_BASE && id < IDM_METHOD_BASE + InputMethod::ALL.len() {
+            let method = InputMethod::ALL[id - IDM_METHOD_BASE];
+            st.cfg.method = method;
+            st.cfg.enabled = true;
+            st.reset_engines();
+            st.sync_active_icon();
+            st.cfg.save();
+            update_tray(st, NIM_MODIFY);
+            return;
+        }
         match id {
             IDM_TOGGLE => toggle_enabled(st),
-            IDM_TELEX => {
-                st.cfg.method = InputMethod::Telex;
-                st.engine.reset();
-                st.cfg.save();
-                update_tray(st, NIM_MODIFY);
-            }
-            IDM_VNI => {
-                st.cfg.method = InputMethod::Vni;
-                st.engine.reset();
-                st.cfg.save();
-                update_tray(st, NIM_MODIFY);
-            }
             IDM_MODERN => {
                 st.cfg.modern_tone = !st.cfg.modern_tone;
                 st.cfg.save();
@@ -691,16 +714,33 @@ unsafe extern "system" fn wnd_proc(
         return 0;
     }
 
-    // Re-add tray icon automatically if Explorer/Smooth shell restarts.
-    let readd = STATE.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .is_some_and(|st| st.taskbar_msg != 0 && msg == st.taskbar_msg)
+    // Re-add tray icon on shell restart, refresh tooltip on language broadcast, or reload config live from WinRust Settings.
+    let (readd, refresh_lang, reload_cfg) = STATE.with(|cell| {
+        cell.borrow().as_ref().map_or((false, false, false), |st| {
+            (
+                st.taskbar_msg != 0 && msg == st.taskbar_msg,
+                st.style_msg != 0 && msg == st.style_msg,
+                st.reload_msg != 0 && msg == st.reload_msg,
+            )
+        })
     });
-    if readd {
+    if reload_cfg {
+        STATE.with(|cell| {
+            if let Ok(mut guard) = cell.try_borrow_mut() {
+                if let Some(st) = guard.as_mut() {
+                    st.cfg = Config::load();
+                    st.reset_engines();
+                    st.sync_active_icon();
+                    update_tray(st, NIM_MODIFY);
+                }
+            }
+        });
+        return 0;
+    }
+    if readd || refresh_lang {
         STATE.with(|cell| {
             if let Some(st) = cell.borrow().as_ref() {
-                update_tray(st, NIM_ADD);
+                update_tray(st, if readd { NIM_ADD } else { NIM_MODIFY });
             }
         });
         return 0;
@@ -751,25 +791,39 @@ fn main() {
             null(),
         );
 
-        let icon_vn = create_badge_icon("V", 0x002B_2B_D9); // BGR: crisp crimson red
+        let cfg = Config::load();
+        let (badge, badge_color) = cfg.method.badge();
+        let icon_active = create_badge_icon(badge, badge_color);
         let icon_en = create_badge_icon("E", 0x00B8_6E_2E); // BGR: calm steel blue
         let taskbar_msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+        let style_msg = RegisterWindowMessageW(wide("WinRustStyleChanged").as_ptr());
+        let reload_msg = RegisterWindowMessageW(wide("WinRustUniKeyReload").as_ptr());
 
-        // Allow Limited-privilege Smooth tray & Start Menu to deliver tray clicks/open-menu across UIPI.
+        // Allow Limited-privilege Smooth tray, Settings & Start Menu to deliver messages across UIPI.
         ChangeWindowMessageFilterEx(hwnd, WM_TRAY, MSGFLT_ALLOW, null_mut());
         ChangeWindowMessageFilterEx(hwnd, WM_OPEN_MENU, MSGFLT_ALLOW, null_mut());
         if taskbar_msg != 0 {
             ChangeWindowMessageFilterEx(hwnd, taskbar_msg, MSGFLT_ALLOW, null_mut());
         }
+        if style_msg != 0 {
+            ChangeWindowMessageFilterEx(hwnd, style_msg, MSGFLT_ALLOW, null_mut());
+        }
+        if reload_msg != 0 {
+            ChangeWindowMessageFilterEx(hwnd, reload_msg, MSGFLT_ALLOW, null_mut());
+        }
 
         let state = AppState {
-            cfg: Config::load(),
+            icon_active_method: cfg.method,
+            cfg,
             engine: Engine::new(),
+            world: WorldEngine::new(),
             hwnd,
-            icon_vn,
+            icon_active,
             icon_en,
             last_fg: null_mut(),
             taskbar_msg,
+            style_msg,
+            reload_msg,
             ctrl_down: false,
             shift_down: false,
             combo_armed: false,
@@ -796,7 +850,7 @@ fn main() {
         remove_tray(hwnd);
         STATE.with(|cell| {
             if let Some(st) = cell.borrow_mut().take() {
-                DestroyIcon(st.icon_vn);
+                DestroyIcon(st.icon_active);
                 DestroyIcon(st.icon_en);
             }
         });

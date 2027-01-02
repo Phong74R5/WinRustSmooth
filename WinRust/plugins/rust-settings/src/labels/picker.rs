@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::ImeMethod | Op::ImeHotkey | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -24,6 +24,8 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
             };
             (items, cur)
         }
+        Op::ImeMethod => ime::method_choices(),
+        Op::ImeHotkey => ime::hotkey_choices(),
         Op::Look(id) => look::choices(id),
         Op::CaelestiaMode => look::caelestia::choices(),
         Op::Appearance(setting) => return setting.choices(),
@@ -153,6 +155,8 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                 }.to_string());
             }
         }
+        (Op::ImeMethod, _) => ime::choose_method(i),
+        (Op::ImeHotkey, _) => ime::choose_hotkey(i),
         (Op::Topology, _) => {
             if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) {
                 confirm();

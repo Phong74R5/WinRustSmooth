@@ -144,6 +144,7 @@ impl Engine {
         let transformed = match cfg.method {
             InputMethod::Telex => self.try_telex(ch, low, was_auto_paired_o, cfg),
             InputMethod::Vni => self.try_vni(ch, was_auto_paired_o, cfg),
+            _ => false,
         };
 
         if transformed {

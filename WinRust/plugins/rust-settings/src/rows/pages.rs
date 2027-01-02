@@ -192,12 +192,13 @@ fn personalization_rows() -> Vec<Row> {
         head(t!("Шрифт интерфейса", "Interface font", vi: "Phông chữ giao diện", ar: "خط الواجهة", ja: "インターフェース フォント", pt: "Fonte da interface", zh: "界面字体", cs: "Písmo rozhraní", es: "Fuente de la interfaz", de: "Schriftart der Oberfläche", fr: "Police de l’interface", tr: "Arayüz yazı tipi", tw: "介面字型", ko: "인터페이스 글꼴", uk: "Шрифт інтерфейсу", pl: "Czcionka interfejsu")),
         Row::Item(t!("Шрифт интерфейса…", "UI font…", vi: "Chọn phông chữ…", ar: "خط واجهة المستخدم…", ja: "UI フォント…", pt: "Fonte da interface…", zh: "界面字体…", es: "Fuente de la interfaz…", de: "UI-Schriftart …", fr: "Police de l’interface…", tr: "Arayüz yazı tipi…", tw: "介面字型…", ko: "UI 글꼴…", uk: "Шрифт інтерфейсу…", pl: "Czcionka interfejsu…").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
         Row::Item(t!("Сбросить шрифт интерфейса", "Reset UI font", vi: "Đặt lại phông chữ mặc định", ar: "إعادة تعيين خط واجهة المستخدم", ja: "UI フォントをリセット", pt: "Redefinir fonte da interface", zh: "重置界面字体", es: "Restablecer fuente de la interfaz", de: "UI-Schriftart zurücksetzen", fr: "Réinitialiser la police de l’interface", tr: "Arayüz yazı tipini sıfırla", tw: "重設介面字型", ko: "UI 글꼴 재설정", uk: "Скинути шрифт інтерфейсу", pl: "Przywróć czcionkę interfejsu").into(), t!("По умолчанию", "Default", vi: "Mặc định", ar: "افتراضي", ja: "既定", pt: "Padrão", zh: "默认", cs: "Výchozí", es: "Predeterminado", de: "Standard", fr: "Par défaut", tr: "Varsayılan", tw: "預設", ko: "기본값", uk: "За замовчуванням", pl: "Domyślne").into(), Cmd::ResetUiFont),
-        head(t!("Язык", "Language", vi: "Ngôn ngữ hệ thống", ar: "اللغة", ja: "言語", pt: "Idioma", zh: "语言", es: "Idioma", de: "Sprache", fr: "Langue", tr: "Dil", tw: "語言", ko: "언어", uk: "Мова", pl: "Język")),
+        head(t!("Язык и ввод", "Language & input", vi: "Ngôn ngữ & bộ gõ", ar: "اللغة والإدخال", ja: "言語と入力", pt: "Idioma e entrada", zh: "语言与输入法", es: "Idioma y entrada", de: "Sprache & Eingabe", fr: "Langue et saisie", tr: "Dil ve giriş", tw: "語言與輸入法", ko: "언어 및 입력", uk: "Мова та введення", pl: "Język i wprowadzanie")),
         hinted(
             Row::Cycle(t!("Язык интерфейса", "Interface language", vi: "Ngôn ngữ giao diện", ar: "لغة الواجهة", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言", es: "Idioma de la interfaz", de: "Sprache der Oberfläche", fr: "Langue de l’interface", tr: "Arayüz dili", tw: "介面語言", ko: "인터페이스 언어", uk: "Мова інтерфейсу", pl: "Język interfejsu").into(), lang_text, Op::UiLang),
             t!("Применяется сразу ко всем приложениям WinRust и панели Smooth", "Applies immediately to all WinRust apps and Smooth Topbar", vi: "Áp dụng ngay cho toàn bộ ứng dụng WinRust và thanh Smooth Topbar"),
         ),
     ]);
+    rows.extend(crate::ime::rows());
     rows
 }
 

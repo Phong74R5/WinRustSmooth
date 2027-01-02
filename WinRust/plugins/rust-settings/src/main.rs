@@ -42,6 +42,7 @@ mod frame;
 mod fx;
 mod glass;
 mod hotspot;
+mod ime;
 mod menu;
 mod mini;
 mod net;

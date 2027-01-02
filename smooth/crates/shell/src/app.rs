@@ -3758,6 +3758,11 @@ impl App {
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
             self.rooms.clone().follow_soon();
+            // Zero-Explorer safety net: if Explorer is not running and rs-shell is not supervising this session,
+            // bring Windows Explorer back immediately so clicking Quit on the taskbar can never leave a dead/frozen desktop.
+            if taskbar::explorer_bars().is_empty() && !rs_shell_supervising() {
+                let _ = util::run(&util::explorer(), "", false);
+            }
         }
     }
 
@@ -3769,6 +3774,21 @@ impl App {
     /// Whose keyboard it was before a panel took it, or 0.
     pub fn before(&self) -> isize {
         self.before
+    }
+}
+
+/// True when `rs-shell.exe` owns the session supervisor mutex (Zero-Explorer Mode 2).
+fn rs_shell_supervising() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED};
+    use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+    unsafe {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!("Local\\WinRustRsShellOverlay")) {
+            Ok(h) => {
+                let _ = CloseHandle(h);
+                true
+            }
+            Err(e) => e.code() == E_ACCESSDENIED,
+        }
     }
 }
 

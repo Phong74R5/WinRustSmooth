@@ -89,6 +89,11 @@ pub fn watch(pid: u32) {
         return;
     }
     // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back.
+    // In Zero-Explorer Mode 2 (rs-shell), explorer_bars() is intentionally empty: do not spin for 10 minutes
+    // keeping a stray smooth.exe --watch process alive while rs-shell supervises the desktop.
+    if taskbar::explorer_bars().is_empty() {
+        return;
+    }
     for _ in 0..300 {
         if !taskbar::hidden() || running() {
             break;
@@ -113,6 +118,10 @@ pub fn alone() -> bool {
         let ours = GetLastError() != ERROR_ALREADY_EXISTS;
         if !ours {
             let _ = CloseHandle(m);
+        } else {
+            // Fixed well-known mutex held ONLY by the active Smooth UI process (never --watch or --key-hook),
+            // so rs-shell can tell instantly when the bar itself exits.
+            let _ = CreateMutexW(None, false, &HSTRING::from("Local\\WinRustSmoothBarMain"));
         }
         ours
     }
