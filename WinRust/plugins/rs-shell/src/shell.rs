@@ -194,8 +194,7 @@ pub(crate) fn run_shell() {
     }
     crate::runonce::start_hkcu_run_once(true);
     if using_smooth() {
-        // Start Smooth immediately at second 0 (no 4 s delay, no reshell/RegisterHotKey conflict).
-        crate::overlay_boot::start_topbar_fast();
+        // Smooth was already spawned above at second 0 (avoid double-spawning, which triggers Call::Show -> Settings).
         set_wallpaper();
         supervise();
         return;

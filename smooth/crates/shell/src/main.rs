@@ -32,6 +32,7 @@ use windows::Win32::UI::HiDpi::*;
 
 const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
+  --background  start if not running, without opening settings of a running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
   --restore     bring the Windows taskbar back
@@ -59,7 +60,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--try" => run(first == "--try"),
+        "" | "--try" | "--background" => run(first == "--try", first == "--background"),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -89,9 +90,18 @@ fn main() {
     }
 }
 
-fn run(trial: bool) {
+fn run(trial: bool, background: bool) {
     let since = Instant::now();
     while !guard::alone() {
+        // Automatic/background launches (rs-shell, handover, updater) must never pop open
+        // Settings of an already-running copy.
+        if background {
+            if since.elapsed() > Duration::from_secs(5) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        }
         // One that is about to end no longer answers. Then this one takes its place.
         if win::call(win::Call::Show).is_some() || since.elapsed() > Duration::from_secs(5) {
             return;

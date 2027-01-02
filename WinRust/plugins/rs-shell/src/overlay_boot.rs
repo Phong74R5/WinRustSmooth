@@ -70,11 +70,21 @@ fn claim_named(name: &str, held: &std::sync::OnceLock<isize>) -> bool {
 /// Starts the elevated topbar via its registered scheduled task. `rs-shell` runs non-elevated (from HKCU Run), and a
 /// non-elevated `rs-shell` can trigger the user's HighestAvailable task without a UAC prompt (verified on this system).
 pub(crate) fn start_topbar_fast() {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST_SMOOTH_SPAWN: Mutex<Option<Instant>> = Mutex::new(None);
     if let Some(sd) = crate::shell::smooth_dir() {
         let _ = quiet("schtasks.exe").args(["/Run", "/TN", "SmoothKeyHook"]).creation_flags(NO_WINDOW).spawn();
         if bar_up() || crate::shell::bar_running() { return; }
+        {
+            let mut last = LAST_SMOOTH_SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+            if last.is_some_and(|t| t.elapsed() < Duration::from_secs(4)) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
         let smooth = sd.join("smooth.exe");
-        log(&format!("smooth spawn -> {:?}", quiet(&smooth).current_dir(&sd).spawn().map(|_| ())));
+        log(&format!("smooth spawn -> {:?}", quiet(&smooth).arg("--background").current_dir(&sd).spawn().map(|_| ())));
         return;
     }
     if bar_up() { return; }

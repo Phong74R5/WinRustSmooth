@@ -854,7 +854,7 @@ impl App {
                     let pid = std::process::id().to_string();
                     let target = exe.to_string_lossy().into_owned();
                     let _ = std::process::Command::new(&exe)
-                        .args(["--handover", &pid, &target])
+                        .args(["--handover", &pid, &target, "--background"])
                         .spawn();
                 }
                 self.quit();

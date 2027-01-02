@@ -168,7 +168,7 @@ try {
         if (Test-Path -LiteralPath $rsShell) {
             Start-Process -FilePath $rsShell -ErrorAction SilentlyContinue
         } elseif (Test-Path -LiteralPath $smoothExe) {
-            Start-Process -FilePath $smoothExe -ErrorAction SilentlyContinue
+            Start-Process -FilePath $smoothExe -ArgumentList "--background" -ErrorAction SilentlyContinue
         }
     }
 }
