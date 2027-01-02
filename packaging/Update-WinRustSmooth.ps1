@@ -2,11 +2,11 @@
 .SYNOPSIS
   Remote updater for WinRustSmooth (Windows 10/11).
   Checks GitHub Releases defined in update-source.json (or -Repo owner/repo),
-  verifies the SHA-256 checksum of the new .msi, and launches Windows Installer
-  for a seamless in-place MajorUpgrade preserving all user settings.
+  verifies the SHA-256 checksum of the new .msi, stops locked suite processes,
+  and runs a hands-free in-place MajorUpgrade (single UAC prompt, zero extra clicks).
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File "C:\Program Files\WinRustSmooth\scripts\Update-WinRustSmooth.ps1"
-  powershell -ExecutionPolicy Bypass -File "C:\Program Files\WinRustSmooth\scripts\Update-WinRustSmooth.ps1" -Repo "myuser/WinRustSmooth" -CheckOnly
+  powershell -ExecutionPolicy Bypass -File "C:\Program Files\WinRustSmooth\scripts\Update-WinRustSmooth.ps1" -Auto
 #>
 param(
     [string]$Repo = "",
@@ -25,6 +25,24 @@ function Parse-SemVer {
     $clean = ($Text -replace '^[vV]', '' -replace '-.*$', '').Trim()
     try { return [version]$clean } catch { return [version]"0.0.0" }
 }
+
+function Test-IsAdmin {
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $p = New-Object Security.Principal.WindowsPrincipal($id)
+        return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {
+        return $false
+    }
+}
+
+$installDir = Split-Path $PSScriptRoot -Parent
+$suiteProcs = @(
+    "rs-shell", "smooth-keyhook", "smooth", "rs-unikey", "rs-snip",
+    "rust-explorer", "rtaskmgr-win32", "wintools", "photoview",
+    "rust-settings", "rs", "rs-launcher", "rs-du", "wiztree",
+    "debloat", "rs-wallpaper", "rust-shortcuts"
+)
 
 # 1. Resolve update source configuration
 $assetPattern = "WinRustSmooth-Setup-*-x64.msi"
@@ -107,64 +125,54 @@ try {
     }
 } catch {
     if ($_.Exception.Message -like "*SHA-256 mismatch*") { throw }
-    Write-Host "WARN: Could not download $checksumAsset; proceeding with Authenticode-signed MSI." -ForegroundColor Yellow
+    Write-Host "WARN: Could not download $checksumAsset; proceeding with MSI." -ForegroundColor Yellow
 }
 
-# 6. Launch Windows Installer (MajorUpgrade preserves all user settings)
-$msiArgs = @("/i", "`"$msiOut`"")
-if ($Silent) {
-    $msiArgs += "/qn"
-} elseif ($Auto) {
-    # Basic progress bar UI (zero extra Next/Next clicks, invoked from WinRust Settings -> WinRust Updates)
-    $msiArgs += "/qb"
-}
-Write-Host "Launching installer..."
-if ($Silent -or $Auto) {
-    $p = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -PassThru -Wait
+# 6. If started non-elevated (e.g. Start Menu shortcut), elevate ONCE now so we can cleanly stop
+#    locked processes and run a completely unattended upgrade without FilesInUse or wizard clicks.
+if (-not (Test-IsAdmin)) {
+    $selfArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Auto", "-Force")
+    if ($Silent) { $selfArgs += "-Silent" }
+    if (-not [string]::IsNullOrWhiteSpace($Repo)) { $selfArgs += @("-Repo", "`"$Repo`"") }
+    $p = Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $selfArgs -PassThru -Wait
     exit $p.ExitCode
-} else {
-    Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs
-    exit 0
 }
 
-# SIG # Begin signature block
-# MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
-# BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAz/q9qEwWRVI6J
-# ZziCHvH9J4DGicQGOimKBpEn+TFNjKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
-# iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
-# dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
-# NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
-# bmcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDmzh7M+4tB9k/CCJq9
-# x2Rx261hc2nDlK4MvjUfrvKQgzINYDzmBfY2qC1doElzGwofmBkjyF4Tl+v9YSmX
-# Jze/Cu3Hn1Ol/81DwloiV609ztkv0KhzWVUctDJfCHdzVe7MUk0fq7+SsV3l8QuQ
-# PTRdOW4M4YF2KoPm4bsRsE/bDPSWdCsYmkT8Fj7WXqFAiszvwDVE2qa6KaYoQMxB
-# HG2RNrkHxbsd1WxwJ0L8025wO3oU9pqWt2bAEZpAWYZAsZd4GU6reZlsAVvwVt2I
-# P2oGd+43BttCz9tSKPEL/aAuH9g3Q0mdVI+Y4mjzdoDiv8WEUd9n5ASzIlIkfaH+
-# ChWb6xL5uzjzoVIwlN4i9I7YOiLH5umNvy+8KStm0fAAyHuOJ3VZrbpWEfX39+6Q
-# Pwd9rkOrMWgjU1W+w3Ggp5BhV2TEa5A2Toq3JGphTzICgjtAdHdsVXWPCfvDqn5P
-# lBLt+noUKoitO7pLKQt5b8aQJYUNSLMGxiZabVpI9m1grJUCAwEAAaNGMEQwDgYD
-# VR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMDMB0GA1UdDgQWBBT8+uVN
-# LK51VRHTPHaLEGcelDB8IDANBgkqhkiG9w0BAQsFAAOCAYEAjbzgnPNbiF6KqZbO
-# +IFYpJN6VFq+NqBlSeEyAPciXVqmy5tXkcSHxS23MqflnP4jbgOBg9KY2RzvPyon
-# 1TdKrdDKNsT7EuTbUWMr4gZrJc9kmmlVN1x7phYiIiMmH7QNnC8dM4CXNy7kKHc8
-# PyTK4qQEnuxKBna6icjkWKgrizdqQ2Rmol0wKx8zc/oOLEPrZ4DlRFnt2+VtxWwk
-# FUz8vP2o5jetg2MADN5K184iRSaLFzA+HF9y7d0xMse1NEoETKSjJuvPzMNcCTAw
-# 7ltsvLc+9u9Hh/ab8GM/8iVQbRAIY5V9iMHI4iOSVD9QjQhUhagSk1dHqaff4vP/
-# GTGf57g7UEUOuQT7yMcZoR5AwNjcjqzBAqG3K9XSTkFwLzt2BPmImrIb7X1okwOO
-# vIkOYuavkGEbE5i02jBbccSWxVq85lHxA48fPNRt/RzAtQB+FtZ5AN0wJhg2Nuu2
-# j6fdzUn8GZ4MQq0JVkpSfLBZihOOlFB3UhaKXH4Qz+zZwUVzMYICcTCCAm0CAQEw
-# PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
-# fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
-# MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAEqdK1MNesdMcp
-# F9rJPp7DBKccTD+cBq4T0DlqEHghnDANBgkqhkiG9w0BAQEFAASCAYArQl0zMvZ0
-# i1avlI3mkYQGVG/+cY3mFzs7Kn7DG4YAfNHah/p0LqJUIeRGgf6AA2JDfV+x29NN
-# 1rPIqfU2i/fMSJqHU+zhCjM2QA45Qaaohe+SmnTpzq4apzU3q34YsMaHIXPHhVua
-# HUQjFz9W8yAmT3s6u00GzGjBOErfxGKSq03+lCNqSXaXVtOWMoXCv+8jDq7q7SBs
-# TAkoxoiwmnhDGYxSoBtwrRWxrFttsL7SqMZKe0W9lY9910biljjsecgaJDaNZRrW
-# tAk0kw7lL4l+mqX7Y1YgZjbQEsK98CYGDnpNYpvLL5KzkdFVnK84ZHNj7WF41cQS
-# GCsBcR233gPfT4B8aEaV+GsoViASfW4eaUZuROw8J4b4YzDYdhIG/HMwh7iRJnvO
-# tinDSSYiaFcS0oqeT6lU+PyQNezYc+Am5Hgkbw8Lv1ZtFH2TyBGaE+hz80TQoS10
-# 0dPYdpOqOEQZaG/y3kBfX7hdSXqAfJg7G0MiGuJz7jBcj67gTTc1FeA=
-# SIG # End signature block
+# 7. Stop running suite processes BEFORE InstallValidate so Windows Installer never pops up
+#    "Files in Use / Automatically close applications" or reboot prompts.
+Write-Host "Stopping running WinRustSmooth components for seamless upgrade..."
+Stop-Process -Name $suiteProcs -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+
+# 8. Launch completely hands-free Windows Installer (zero Next/FilesInUse/Finish/Reboot clicks)
+$uiFlag = if ($Silent) { "/qn" } else { "/passive" }
+$msiArgs = @(
+    "/i", "`"$msiOut`"",
+    $uiFlag,
+    "/norestart",
+    "REBOOT=ReallySuppress",
+    "MSIRESTARTMANAGERCONTROL=Disable"
+)
+
+Write-Host "Installing WinRustSmooth $latestVer..."
+$exitCode = 1
+try {
+    $p = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -PassThru -Wait
+    $exitCode = $p.ExitCode
+} finally {
+    # Safety net: ensure Smooth shell comes back even if MSI exited early or Configure script skipped handoff.
+    Start-Sleep -Milliseconds 1200
+    if (-not (Get-Process -Name "smooth" -ErrorAction SilentlyContinue)) {
+        $rsShell = Join-Path $installDir "rs-shell.exe"
+        $smoothExe = Join-Path $installDir "smooth.exe"
+        if (Test-Path -LiteralPath $rsShell) {
+            Start-Process -FilePath $rsShell -ErrorAction SilentlyContinue
+        } elseif (Test-Path -LiteralPath $smoothExe) {
+            Start-Process -FilePath $smoothExe -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# Treat 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) as success since reboot is suppressed and new binaries are active.
+if ($exitCode -eq 3010) { $exitCode = 0 }
+exit $exitCode

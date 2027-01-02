@@ -4,7 +4,7 @@
 
   <?define ProductName = "WinRustSmooth" ?>
   <?ifndef ProductVersion ?>
-    <?define ProductVersion = "1.0.20" ?>
+    <?define ProductVersion = "1.0.21" ?>
   <?endif?>
   <?define Manufacturer = "WinRustSmooth (Smooth + WinRust)" ?>
   <?define UpgradeCode = "9E7A2C41-5D3B-4B8F-9A61-3F8C2E14D702" ?>
@@ -32,6 +32,9 @@
     <!-- Enforce per-machine elevated install (UAC prompt triggers automatically on double-click at Install) -->
     <Property Id="OVERWRITE_PRESETS" Value="0" />
     <Property Id="SKIP_LIVE_HANDOFF" Value="0" />
+    <!-- Prevent FilesInUse / "Automatically close applications" popups and surprise reboot prompts during in-place upgrades -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
     <Condition Message="WinRustSmooth requires 64-bit Windows 10/11.">
       VersionNT64
     </Condition>
@@ -362,7 +365,7 @@
     <SetProperty Id="OPT_FLAGS" Value="[OPT_ZEROEXP][OPT_TOOLS][OPT_NTFS][OPT_PRESETS][OVERWRITE_PRESETS][OPT_DEFENDER][OPT_UNIKEY][OPT_ONEDRIVE]" Before="InstallFiles" Sequence="execute" />
 
     <SetProperty Id="CA_StopBeforeInstall"
-                 Value="&quot;[PS_EXE]&quot; -NoP -Command &quot;Stop-Process -Name rs-shell,smooth-keyhook,smooth,rust-explorer,rtaskmgr-win32,wintools,photoview,rust-settings,rs,rs-unikey,rs-snip -Force -EA 0&quot;"
+                 Value="&quot;[PS_EXE]&quot; -NoP -Command &quot;Stop-Process -Name rs-shell,smooth-keyhook,smooth,rust-explorer,rtaskmgr-win32,wintools,photoview,rust-settings,rs,rs-launcher,rs-du,wiztree,debloat,rs-wallpaper,rust-shortcuts,rs-unikey,rs-snip -Force -EA 0&quot;"
                  Before="CA_StopBeforeInstall"
                  Sequence="execute" />
     <CustomAction Id="CA_StopBeforeInstall"
