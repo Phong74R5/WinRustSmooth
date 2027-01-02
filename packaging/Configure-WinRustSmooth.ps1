@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Admin configuration & cleanup engine for the WinRustSmooth MSI installer.
@@ -820,6 +820,8 @@ if ($EnableZeroExplorer -eq 1) {
         $uWinlogon = Join-Path $target.HkuRoot "Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
         New-Item -Path $uWinlogon -Force | Out-Null
         Set-ItemProperty -Path $uWinlogon -Name "Shell" -Value $rsShellExe -Type String
+        # Prevent Windows 10/11 from auto-relaunching apps left open before shutdown/restart
+        Set-ItemProperty -Path $uWinlogon -Name "RestartApps" -Value 0 -Type DWord
 
         $uRsShell = Join-Path $target.HkuRoot "Software\rs-shell"
         New-Item -Path $uRsShell -Force | Out-Null
@@ -882,45 +884,3 @@ if ($EnableZeroExplorer -eq 1) {
 
 Write-Log "Install configuration finished cleanly."
 exit 0
-
-# SIG # Begin signature block
-# MIIHRQYJKoZIhvcNAQcCoIIHNjCCBzICAQExDzANBglghkgBZQMEAgEFADB5Bgor
-# BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCdod8Vxzdx19QH
-# AvC6YRfJb1IVjXa5/dFFPY5Ie55evKCCBCowggQmMIICjqADAgECAhB+dK4Gp/CY
-# iku2ijD7JL6RMA0GCSqGSIb3DQEBCwUAMCsxKTAnBgNVBAMMIFdpblJ1c3RTbW9v
-# dGggTG9jYWwgQ29kZSBTaWduaW5nMB4XDTI3MDEwMTEzMzQ1NFoXDTMyMDEwMTEz
-# NDQ1M1owKzEpMCcGA1UEAwwgV2luUnVzdFNtb290aCBMb2NhbCBDb2RlIFNpZ25p
-# bmcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDmzh7M+4tB9k/CCJq9
-# x2Rx261hc2nDlK4MvjUfrvKQgzINYDzmBfY2qC1doElzGwofmBkjyF4Tl+v9YSmX
-# Jze/Cu3Hn1Ol/81DwloiV609ztkv0KhzWVUctDJfCHdzVe7MUk0fq7+SsV3l8QuQ
-# PTRdOW4M4YF2KoPm4bsRsE/bDPSWdCsYmkT8Fj7WXqFAiszvwDVE2qa6KaYoQMxB
-# HG2RNrkHxbsd1WxwJ0L8025wO3oU9pqWt2bAEZpAWYZAsZd4GU6reZlsAVvwVt2I
-# P2oGd+43BttCz9tSKPEL/aAuH9g3Q0mdVI+Y4mjzdoDiv8WEUd9n5ASzIlIkfaH+
-# ChWb6xL5uzjzoVIwlN4i9I7YOiLH5umNvy+8KStm0fAAyHuOJ3VZrbpWEfX39+6Q
-# Pwd9rkOrMWgjU1W+w3Ggp5BhV2TEa5A2Toq3JGphTzICgjtAdHdsVXWPCfvDqn5P
-# lBLt+noUKoitO7pLKQt5b8aQJYUNSLMGxiZabVpI9m1grJUCAwEAAaNGMEQwDgYD
-# VR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMDMB0GA1UdDgQWBBT8+uVN
-# LK51VRHTPHaLEGcelDB8IDANBgkqhkiG9w0BAQsFAAOCAYEAjbzgnPNbiF6KqZbO
-# +IFYpJN6VFq+NqBlSeEyAPciXVqmy5tXkcSHxS23MqflnP4jbgOBg9KY2RzvPyon
-# 1TdKrdDKNsT7EuTbUWMr4gZrJc9kmmlVN1x7phYiIiMmH7QNnC8dM4CXNy7kKHc8
-# PyTK4qQEnuxKBna6icjkWKgrizdqQ2Rmol0wKx8zc/oOLEPrZ4DlRFnt2+VtxWwk
-# FUz8vP2o5jetg2MADN5K184iRSaLFzA+HF9y7d0xMse1NEoETKSjJuvPzMNcCTAw
-# 7ltsvLc+9u9Hh/ab8GM/8iVQbRAIY5V9iMHI4iOSVD9QjQhUhagSk1dHqaff4vP/
-# GTGf57g7UEUOuQT7yMcZoR5AwNjcjqzBAqG3K9XSTkFwLzt2BPmImrIb7X1okwOO
-# vIkOYuavkGEbE5i02jBbccSWxVq85lHxA48fPNRt/RzAtQB+FtZ5AN0wJhg2Nuu2
-# j6fdzUn8GZ4MQq0JVkpSfLBZihOOlFB3UhaKXH4Qz+zZwUVzMYICcTCCAm0CAQEw
-# PzArMSkwJwYDVQQDDCBXaW5SdXN0U21vb3RoIExvY2FsIENvZGUgU2lnbmluZwIQ
-# fnSuBqfwmIpLtoow+yS+kTANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3AgEM
-# MQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisGAQQB
-# gjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDSq2b7pSLg7F2Q
-# tnXrPr1TnGpgw2+GhVBKawIUntXFHDANBgkqhkiG9w0BAQEFAASCAYCUQaQ4tfV1
-# MxihJ/lJ8vFZWIfnHUIk1x+16XEMgEwpoZDgIjRrBcHngcaode8RfimXzqMjCYEF
-# Dy58101fKyoH32ERLNpzzKu+cXKLDdu3HEU2IN5gnFIUhHmyjVEhDB9C9lHvb0BZ
-# mcBzD82AgeWzGgxdB2IwRfgrtFTgyh61voDtkGCpUVHK8PcB4qQZ0OO0lJghfgiw
-# 9qvBh0CxU9Ft8Jzi0Rrxo27RQrTRj+nYepIVlG5bp3vg331QTHeKjwfzbmdjAFmA
-# lCSjHkrWL8/sFNfzBzSNDZep/bIM0e4d5ZvsOkm2Et2U8dks3FcXpnCRCoaXPRnV
-# vwu+wAnyK1SP8RSjScAKCzMzRZ9klw+FxAlYNeDZ3jQ3kTfA8USvl/Ryt0Xnbj1q
-# Qh3eMxHgZgQ77GYAdzW9lby4J+VjpFQLBaLzfjdAomfXSRkLcBowAMgnn7ANRcAX
-# Zu3GhpJWgBKdd/5Jp6d3cZw9Gy6trf62LCbmMrA01VTnrXx+cUK8AKc=
-# SIG # End signature block

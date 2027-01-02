@@ -146,10 +146,23 @@ unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
 /// Shell mode only: without explorer's transcoder the system desktop paints only BMP. Next to Explorer (`--overlay`) the
 /// system wallpaper is never touched: Explorer shows the original itself.
 pub(crate) fn set_wallpaper() {
+    use std::sync::Mutex;
+    static LAST_BMP: Mutex<Option<PathBuf>> = Mutex::new(None);
     let Some(path) = winrust_common::wallpaper::bmp(false) else { return };
-    // SPIF_SENDCHANGE (0x0002) broadcasts WM_SETTINGCHANGE without overwriting HKCU\...\WallPaper with the BMP path.
-    unsafe { SystemParametersInfoW(0x14, 0, wide(&path.to_string_lossy()).as_ptr() as _, 0x0002) };
-    // If rust-explorer --desktop already started while BMP conversion was still running, poke it directly to repaint.
+    let changed = {
+        let mut last = LAST_BMP.lock().unwrap_or_else(|e| e.into_inner());
+        let diff = last.as_ref() != Some(&path);
+        if diff {
+            *last = Some(path.clone());
+        }
+        diff
+    };
+    if changed {
+        // Broadcast SPI_SETDESKWALLPAPER only once per BMP path so Smooth isn't hit by redundant
+        // WM_SETTINGCHANGE repaints during the first 1-3 seconds of boot.
+        unsafe { SystemParametersInfoW(0x14, 0, wide(&path.to_string_lossy()).as_ptr() as _, 0x0002) };
+    }
+    // If rust-explorer --desktop appeared after the BMP was already applied, poke it directly to repaint.
     let desk = crate::overlay_boot::desktop_window();
     if !desk.is_null() {
         unsafe { PostMessageW(desk, WM_SETTINGCHANGE, 0x14, 0) };
@@ -195,7 +208,7 @@ pub(crate) fn run_shell() {
     crate::runonce::start_hkcu_run_once(true);
     if using_smooth() {
         // Smooth was already spawned above at second 0 (avoid double-spawning, which triggers Call::Show -> Settings).
-        set_wallpaper();
+        // Wallpaper conversion is already running on its background thread from above; supervise() pokes desktop once ready.
         supervise();
         return;
     }

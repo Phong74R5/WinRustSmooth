@@ -578,14 +578,16 @@ impl App {
         }
         crate::clips::sweep(&a.st.stash);
         a.look();
+        a.st.unikey.reload();
+        a.power();
         a.windows();
         a.build()?;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
         STARTED.get_or_init(Instant::now);
-        if just_booted() {
-            a.after(Tick::Glass, 8000);
+        if just_booted() && a.st.cfg.look.glass == Glass::Live {
+            a.after(Tick::Glass, 3000);
         }
         // Everything else arrives while the bar is already there.
         a.banners();
@@ -603,13 +605,10 @@ impl App {
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
-        a.power();
         let now = Instant::now();
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
-        a.st.unikey.reload();
-        a.take_keys();
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
@@ -1161,18 +1160,15 @@ impl App {
             }
             Tick::Display => self.rebuild(),
             Tick::Glass => {
-                // Same as changing the size: new windows pick up the backdrop. Not in the middle of a drag.
+                // One quick backdrop refresh after boot once DWM has settled (never repeat during normal use).
                 if self.st.cfg.look.glass == Glass::Live && matches!(self.grab, crate::input::Grab::None) {
                     let open = self.shown.panel.clone();
                     self.start_over();
                     if let Some(p) = open {
                         self.open(p.what, Some(p.monitor), None);
                     }
-                    if just_signed_in() {
-                        self.after(Tick::Glass, 20000);
-                    }
                 } else if just_signed_in() {
-                    self.after(Tick::Glass, 5000);
+                    self.after(Tick::Glass, 3000);
                 }
             }
             // Not while Explorer still has a screen to go.
