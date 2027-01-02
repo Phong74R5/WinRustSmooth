@@ -201,10 +201,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            let (top, left) = (px(26), split::left(cx));
-            place(PATH.get() as HWND, 0, 0, cx, top);
-            place(tree_h(), 0, top, left, cy - top);
-            place(list_h(), left + split::gap(), top, cx - left - split::gap(), cy - top);
+            let (bar_h, left) = (px(42), split::left(cx));
+            place(PATH.get() as HWND, px(10), (bar_h - px(26)) / 2, (cx - px(20)).max(0), px(26));
+            place(tree_h(), 0, bar_h + px(1), left, (cy - bar_h - px(1)).max(0));
+            place(list_h(), left + split::gap(), bar_h + px(1), (cx - left - split::gap()).max(0), (cy - bar_h - px(1)).max(0));
+        }
+        WM_PAINT => {
+            let p = winrust_common::style::pal();
+            crate::draw::paint(h, |dc, all| {
+                crate::draw::fill(dc, &all, p.bg);
+                let bar_h = px(42);
+                let left = split::left(all.right);
+                crate::draw::fill(dc, &RECT { left: 0, top: bar_h, right: all.right, bottom: bar_h + 1 }, p.line);
+                crate::draw::fill(dc, &RECT { left, top: bar_h + 1, right: left + 1, bottom: all.bottom }, p.line);
+            });
         }
         WM_NOTIFY => {
             let (id, code) = notification(lp);

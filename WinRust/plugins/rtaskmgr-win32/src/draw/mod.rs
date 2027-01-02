@@ -20,7 +20,7 @@ pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, p
 use perf_layout::mem_dimm_facts;
 pub use perf_view::{GLayout, GraphSpec};
 
-pub const ROW_H: f64 = 28.0;
+pub const ROW_H: f64 = 31.0;
 pub const NAV_W: f64 = 48.0;
 pub const NAV_W_OPEN: f64 = 220.0;
 pub const BAND_H: f64 = 52.0;

@@ -200,7 +200,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, is_new, label, value, cmd, &p),
                 Row::Preview(k) => {
-                    let top = r.top - p(ROW_H * *k as i32);
+                    let top = row_y(i.saturating_sub(*k as usize));
                     let (h, mid) = (p(ROW_H * 4 - 20), (r.left + r.right) / 2);
                     let w = (h * GetSystemMetrics(SM_CXSCREEN) / GetSystemMetrics(SM_CYSCREEN).max(1)).min(r.right - r.left - p(32));
                     let sv = SaveDC(mem);
@@ -208,7 +208,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let (path, mtime) = preview.get_or_insert_with(|| {
                         backdrop::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load))
                     });
-                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), (path.as_deref(), *mtime));
+                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(16), (path.as_deref(), *mtime));
                     RestoreDC(mem, sv);
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),

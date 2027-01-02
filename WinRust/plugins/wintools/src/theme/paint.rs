@@ -11,17 +11,21 @@ pub(super) fn draw_menu(d: &DRAWITEMSTRUCT) {
     let (text, gutter) = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
     let hot = d.itemState & (ODS_SELECTED | ODS_HOTLIGHT) != 0;
     let checked = d.itemState & ODS_CHECKED != 0;
-    fill(d.hDC, &d.rcItem, if hot { p.hover } else { p.bg });
+    fill(d.hDC, &d.rcItem, p.bg);
+    if hot && !text.is_empty() {
+        let pill = RECT { left: d.rcItem.left + px(3), top: d.rcItem.top + px(1), right: d.rcItem.right - px(3), bottom: d.rcItem.bottom - px(1) };
+        draw::round(d.hDC, &pill, px(12), p.hover, None);
+    }
     if text.is_empty() {
         let mid = (d.rcItem.top + d.rcItem.bottom) / 2;
-        return fill(d.hDC, &RECT { top: mid, bottom: mid + 1, ..d.rcItem }, p.line);
+        return fill(d.hDC, &RECT { left: d.rcItem.left + px(8), top: mid, right: d.rcItem.right - px(8), bottom: mid + 1 }, p.line);
     }
     let (name, key) = text.split_once('\t').unwrap_or((&text, ""));
-    let pad = if gutter { px(22) } else { px(8) };
-    let r = RECT { left: d.rcItem.left + pad, right: d.rcItem.right - px(8), ..d.rcItem };
+    let pad = if gutter { px(24) } else { px(10) };
+    let r = RECT { left: d.rcItem.left + pad, right: d.rcItem.right - px(10), ..d.rcItem };
     unsafe { SelectObject(d.hDC, ui_font()) };
     if checked {
-        label(d.hDC, "✓", RECT { left: d.rcItem.left + px(6), right: d.rcItem.left + px(20), ..d.rcItem }, p.text, DT_CENTER);
+        label(d.hDC, "✓", RECT { left: d.rcItem.left + px(6), right: d.rcItem.left + px(22), ..d.rcItem }, p.accent, DT_CENTER);
     }
     label(d.hDC, name, r, p.text, DT_LEFT);
     label(d.hDC, key, r, p.dim, DT_RIGHT);
@@ -38,8 +42,8 @@ pub(super) fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
         ReleaseDC(h, dc);
         sz
     };
-    m.itemWidth = (cx + if gutter { px(30) } else { px(16) }) as u32;
-    m.itemHeight = if text.is_empty() { px(9) } else { cy + px(8) } as u32;
+    m.itemWidth = (cx + if gutter { px(34) } else { px(20) }) as u32;
+    m.itemHeight = if text.is_empty() { px(9) } else { cy + px(11) } as u32;
 }
 
 /// Push buttons are drawn whole; other custom-draw notifications are left to the control.
@@ -77,46 +81,55 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             }
         }
         KIND_FLAT | KIND_FLAT_STRIP => {
-            let base = if kind == KIND_FLAT_STRIP { strip() } else { p.bg };
-            fill(c.hdc, &c.rc, base);
+            let base = if kind == KIND_FLAT_STRIP { strip() } else { draw::card() };
+            let parent_bg = if kind == KIND_FLAT_STRIP { strip() } else { p.bg };
+            fill(c.hdc, &c.rc, parent_bg);
             let t = if pressed { 1.0 } else { level };
-            if t > 0.0 {
-                draw::round(c.hdc, &c.rc, radius, mix(base, p.hover, t), None);
+            let back = if t > 0.0 { mix(base, p.hover, t) } else if kind == KIND_FLAT { base } else { parent_bg };
+            let border = if kind == KIND_FLAT {
+                Some(if t > 0.0 { mix(p.line, p.accent, t * 0.55) } else { p.line })
+            } else {
+                None
+            };
+            if kind == KIND_FLAT || t > 0.0 {
+                draw::round(c.hdc, &c.rc, px(14), back, border);
             }
             let ink = if c.uItemState & CDIS_DISABLED != 0 { mix(p.bg, p.text, 0.35) } else { p.text };
-            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
+            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
         KIND_ACCENT => {
             fill(c.hdc, &c.rc, p.bg);
             let ink = draw::on(p.accent);
-            draw::round(c.hdc, &c.rc, radius, mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
+            draw::round(c.hdc, &c.rc, px(14), mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
             label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
         }
         _ => {
+            let surface = draw::card();
             let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
-            let back = if pressed { p.active } else { mix(p.bg, p.active, level) };
-            let border = if level > 0.0 { mix(border, p.accent, level * 0.6) } else { border };
+            let back = if pressed { p.active } else { mix(surface, p.hover, level) };
+            let border = if level > 0.0 { mix(border, p.accent, level * 0.65) } else { border };
             fill(c.hdc, &c.rc, p.bg);
-            draw::round(c.hdc, &c.rc, radius, back, Some(border));
+            draw::round(c.hdc, &c.rc, px(14), back, Some(border));
             label(c.hdc, &caption, c.rc, p.text, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
             if active {
-                fill(c.hdc, &RECT { left: c.rc.left + px(8), right: c.rc.right - px(8), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) }, p.accent);
+                let bar = RECT { left: c.rc.left + px(10), right: c.rc.right - px(10), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) };
+                draw::round(c.hdc, &bar, px(2), p.accent, None);
             }
         }
     }
     Some(CDRF_SKIPDEFAULT as LRESULT)
 }
 
-/// DarkMode_Explorer has no edge for an edit box or a list box and Windows draws a thick white one: this puts the grey line of the other boxes there.
+/// Replaces legacy thick white/3D client edges with a crisp 1px WinRustSmooth hairline border.
 pub(super) unsafe extern "system" fn edge_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     let done = unsafe { DefSubclassProc(h, msg, wp, lp) };
-    if msg == WM_NCPAINT && !style::style().light() && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
+    if msg == WM_NCPAINT && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
         unsafe {
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);
             OffsetRect(&mut r, -r.left, -r.top);
             let dc = GetWindowDC(h);
-            for colour in [0x9B9B9B, pal().bg] {
+            for colour in [pal().line, pal().bg] {
                 let b = CreateSolidBrush(colour);
                 FrameRect(dc, &r, b);
                 DeleteObject(b);
@@ -146,7 +159,8 @@ pub(super) unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, 
                     r.left = r.left.max(item.right);
                 }
                 if r.left < r.right {
-                    fill(c.hdc, &r, pal().bg);
+                    fill(c.hdc, &r, draw::card());
+                    fill(c.hdc, &RECT { top: r.bottom - 1, ..r }, pal().line);
                 }
             }
             CDDS_ITEMPREPAINT => {
@@ -157,11 +171,12 @@ pub(super) unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, 
                 it.pszText = b.as_mut_ptr();
                 it.cchTextMax = 128;
                 send(c.hdr.hwndFrom, HDM_GETITEMW, c.dwItemSpec, &mut it as *mut _ as isize);
-                fill(c.hdc, &c.rc, p.bg);
-                fill(c.hdc, &RECT { left: c.rc.right - 1, ..c.rc }, p.line);
+                fill(c.hdc, &c.rc, draw::card());
+                fill(c.hdc, &RECT { left: c.rc.right - 1, top: c.rc.top + px(4), bottom: c.rc.bottom - px(4), ..c.rc }, p.line);
                 fill(c.hdc, &RECT { top: c.rc.bottom - 1, ..c.rc }, p.line);
+                let sorted = it.fmt & (HDF_SORTUP | HDF_SORTDOWN) != 0;
                 let arrow = if it.fmt & HDF_SORTUP != 0 { "  ↑" } else if it.fmt & HDF_SORTDOWN != 0 { "  ↓" } else { "" };
-                label(c.hdc, &(from_w(&b) + arrow), RECT { left: c.rc.left + px(6), ..c.rc }, p.dim, DT_LEFT | DT_END_ELLIPSIS);
+                label(c.hdc, &(from_w(&b) + arrow), RECT { left: c.rc.left + px(10), right: c.rc.right - px(6), ..c.rc }, if sorted { p.accent } else { p.dim }, DT_LEFT | DT_END_ELLIPSIS);
                 return CDRF_SKIPDEFAULT as LRESULT;
             }
             _ => {}

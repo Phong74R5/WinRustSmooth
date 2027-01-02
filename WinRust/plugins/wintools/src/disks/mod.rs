@@ -33,6 +33,7 @@ thread_local! {
     pub(super) static ROWS: RefCell<Vec<Option<Volume>>> = const { RefCell::new(Vec::new()) }; // one per list row
     pub(super) static LIST: Cell<isize> = const { Cell::new(0) };
     pub(super) static HEADS: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) }; // (list row, disk number) of disk lines
+    static TBAR: Cell<[isize; 7]> = const { Cell::new([0; 7]) }; // open, format, letter, resize, new vol, refresh, admin
 }
 
 pub(super) fn list_h() -> HWND {
@@ -185,8 +186,22 @@ pub(super) fn current(h: HWND) -> Option<Volume> {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", ar: "القرص / القسم", zh: "磁盘 / 分区", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición", fr: "Disque / partition", de: "Datenträger / Partition", tr: "Disk / bölüm", pl: "Dysk / partycja"), 260), (t!("Буква", "Letter", ar: "الحرف", zh: "驱动器号", tw: "代號", uk: "Літера", es: "Letra", fr: "Lettre", de: "Buchst.", tr: "Harf", pl: "Litera"), 60), (t!("Метка", "Label", ar: "التسمية", zh: "卷标", tw: "標籤", uk: "Мітка", es: "Etiqueta", fr: "Nom", de: "Bezeichnung", tr: "Etiket", pl: "Etykieta"), 150), (t!("Файловая система", "File system", ar: "نظام الملفات", zh: "文件系统", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos", fr: "Système de fichiers", de: "Dateisystem", tr: "Dosya sistemi", pl: "System plików"), 110), (t!("Размер", "Size", ar: "الحجم", zh: "大小", tw: "大小", uk: "Розмір", es: "Tamaño", fr: "Taille", de: "Größe", tr: "Boyut", pl: "Rozmiar"), 90), (t!("Свободно", "Free", ar: "حر", zh: "可用空间", tw: "可用空間", uk: "Вільно", es: "Libre", fr: "Libre", de: "Frei", tr: "Boş", pl: "Wolne"), 90)]) as isize);
+            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", ar: "القرص / القسم", zh: "磁盘 / 分区", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición", fr: "Disque / partition", de: "Datenträger / Partition", tr: "Disk / bölüm", pl: "Dysk / partycja"), 260), (t!("Буква", "Letter", ar: "الحرف", zh: "驱动器号", tw: "代號", uk: "Літера", es: "Letra", fr: "Lettre", de: "Buchst.", tr: "Harf", pl: "Litera"), 64), (t!("Метка", "Label", ar: "التسمية", zh: "卷标", tw: "標籤", uk: "Мітка", es: "Etiqueta", fr: "Nom", de: "Bezeichnung", tr: "Etiket", pl: "Etykieta"), 150), (t!("Файловая система", "File system", ar: "نظام الملفات", zh: "文件系统", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos", fr: "Système de fichiers", de: "Dateisystem", tr: "Dosya sistemi", pl: "System plików"), 110), (t!("Размер", "Size", ar: "الحجم", zh: "大小", tw: "大小", uk: "Розмір", es: "Tamaño", fr: "Taille", de: "Größe", tr: "Boyut", pl: "Rozmiar"), 96), (t!("Свободно", "Free", ar: "حر", zh: "可用空间", tw: "可用空間", uk: "Вільно", es: "Libre", fr: "Libre", de: "Frei", tr: "Boş", pl: "Wolne"), 96)]) as isize);
             map::create(h);
+            let mk_btn = |id: usize, title: &str, accent: bool| {
+                let b = ctl(h, "BUTTON", title, WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id);
+                set_kind(b, if accent { KIND_ACCENT } else { KIND_FLAT });
+                b as isize
+            };
+            TBAR.set([
+                mk_btn(1, t!("Открыть", "Open", zh: "打开", tw: "開啟"), true),
+                mk_btn(6, t!("Формат…", "Format…", zh: "格式化…", tw: "格式化…"), false),
+                mk_btn(3, t!("Буква…", "Letter…", zh: "驱动器号…", tw: "代號…"), false),
+                mk_btn(7, t!("Размер…", "Resize…", zh: "调整大小…", tw: "調整大小…"), false),
+                mk_btn(8, t!("Новый том…", "New volume…", zh: "新建卷…", tw: "新建磁碟區…"), false),
+                mk_btn(4, t!("Обновить", "Refresh", zh: "刷新", tw: "重新整理"), false),
+                mk_btn(5, t!("Админ", "Admin", zh: "管理员", tw: "系統管理員"), false),
+            ]);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[
                 (1, t!("Открыть", "Open", ar: "فتح", zh: "打开", tw: "開啟", uk: "Відкрити", es: "Abrir", fr: "Ouvrir", de: "Öffnen", tr: "Aç", pl: "Otwórz")),
                 (2, t!("Изменить метку…", "Change label…", ar: "تغيير التسمية…", zh: "更改卷标…", tw: "變更標籤…", uk: "Змінити мітку…", es: "Cambiar etiqueta…", fr: "Modifier le nom…", de: "Bezeichnung ändern…", tr: "Etiketi değiştir…", pl: "Zmień etykietę…")),
@@ -204,9 +219,40 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            let list = cy * 11 / 20;
-            place(list_h(), 0, 0, cx, list);
-            place(map::map_h(), 0, list, cx, cy - list);
+            let bar_h = px(48);
+            let pad = px(12);
+            let btn_h = px(30);
+            let btn_y = (bar_h - btn_h) / 2;
+            let gap = px(6);
+            let btns = TBAR.get();
+            let mut x = pad;
+            for (i, w_dp) in [(0, 76), (1, 84), (2, 80), (3, 84), (4, 108)] {
+                let bw = px(w_dp);
+                place(btns[i] as HWND, x, btn_y, bw, btn_h);
+                x += bw + gap;
+            }
+            let mut rx = cx - pad;
+            for (i, w_dp) in [(6, 76), (5, 84)] {
+                let bw = px(w_dp);
+                rx -= bw;
+                place(btns[i] as HWND, rx, btn_y, bw, btn_h);
+                rx -= gap;
+            }
+            let body_h = (cy - bar_h - px(1)).max(0);
+            let list_h_px = body_h * 10 / 20;
+            place(list_h(), 0, bar_h + px(1), cx, list_h_px);
+            place(map::map_h(), 0, bar_h + px(1) + list_h_px + px(1), cx, (body_h - list_h_px - px(1)).max(0));
+        }
+        WM_PAINT => {
+            let p = winrust_common::style::pal();
+            crate::draw::paint(h, |dc, all| {
+                crate::draw::fill(dc, &all, p.bg);
+                let bar_h = px(48);
+                let body_h = (all.bottom - bar_h - px(1)).max(0);
+                let split_y = bar_h + px(1) + body_h * 10 / 20;
+                crate::draw::fill(dc, &RECT { left: 0, top: bar_h, right: all.right, bottom: bar_h + 1 }, p.line);
+                crate::draw::fill(dc, &RECT { left: 0, top: split_y, right: all.right, bottom: split_y + 1 }, p.line);
+            });
         }
         WM_NOTIFY => {
             match notification(lp) {
@@ -216,7 +262,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
         }
         WM_CONTEXTMENU if [list_h(), map::map_h()].contains(&(wp as HWND)) => menu::open(h, lp),
-        WM_COMMAND => match wp & 0xffff {
+        WM_COMMAND if lp == 0 || ((wp >> 16) as u32) == BN_CLICKED => match wp & 0xffff {
             1 => open(h),
             2 => rename(h),
             3 => letter(h),
@@ -235,7 +281,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-disks", t!("Управление дисками", "Disk Management", ar: "إدارة الأقراص", zh: "磁盘管理", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos", fr: "Gestion des disques", de: "Datenträgerverwaltung", tr: "Disk Yönetimi", pl: "Zarządzanie dyskami"), 840, 640, proc, MAIN, 0);
+    let h = window("wintools-disks", t!("Управление дисками", "Disk Management", ar: "إدارة الأقراص", zh: "磁盘管理", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos", fr: "Gestion des disques", de: "Datenträgerverwaltung", tr: "Disk Yönetimi", pl: "Zarządzanie dyskami"), 940, 660, proc, MAIN, 0);
     keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }

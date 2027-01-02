@@ -158,6 +158,23 @@ fn main() {
     }
     nwg::enable_visual_styles();
     nwg::init().expect("не удалось инициализировать Win32");
+    // Anti-aliased GDI+ rendering for smooth rounded cards, pills, and performance graphs.
+    let _gdip = {
+        use windows_sys::Win32::Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput};
+        struct Gdip(usize);
+        impl Drop for Gdip {
+            fn drop(&mut self) {
+                if self.0 != 0 {
+                    unsafe { GdiplusShutdown(self.0) };
+                }
+            }
+        }
+        let mut token = 0usize;
+        let mut input: GdiplusStartupInput = unsafe { std::mem::zeroed() };
+        input.GdiplusVersion = 1;
+        unsafe { GdiplusStartup(&mut token, &input, std::ptr::null_mut()) };
+        Gdip(token)
+    };
     let scale = nwg::scale_factor();
     let mut font = nwg::Font::default();
     nwg::Font::builder().family("Segoe UI").size(17).build(&mut font).unwrap();

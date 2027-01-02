@@ -72,43 +72,99 @@ pub fn theme_fixed_note() -> &'static str {
     winrust_common::t!("Цвета задаёт стиль Windows 98", "The Windows 98 style sets the colors", ar: "نمط Windows 98 يحدد الألوان", ja: "色は Windows 98 スタイルで決まります", pt: "As cores são definidas pelo estilo Windows 98", zh: "颜色由 Windows 98 风格决定", es: "Los colores los define el estilo Windows 98", de: "Die Farben legt der Windows 98-Stil fest", fr: "Les couleurs sont définies par le style Windows 98", tr: "Renkleri Windows 98 stili belirler", tw: "色彩由 Windows 98 風格決定", ko: "색상은 Windows 98 스타일이 정합니다", uk: "Кольори задає стиль Windows 98", pl: "Kolory określa styl Windows 98")
 }
 
-/// What the window wears.
+/// What the window wears: follows WinRustSmooth's live atmosphere / palette when available.
 pub fn current_theme(dark: bool) -> Theme {
-    if theme_fixed() { win98_theme() } else { theme(dark) }
+    if theme_fixed() {
+        return win98_theme();
+    }
+    let rgb = |c: u32| Rgb(c as u8, (c >> 8) as u8, (c >> 16) as u8);
+    if dark {
+        if let Some(at) = winrust_common::style::atmos::current() {
+            let p = at.pal;
+            let bg = rgb(p.bg);
+            let nav = rgb(at.surface);
+            let accent = rgb(p.accent);
+            let text = rgb(p.text);
+            return Theme {
+                dark: true,
+                bg,
+                nav,
+                panel: nav.lerp(text, 0.045),
+                text,
+                dim: rgb(p.dim),
+                border: rgb(p.line),
+                sel: bg.lerp(accent, 0.22),
+                hover: rgb(p.hover),
+                accent,
+                heat0: bg.lerp(accent, 0.06),
+                heat1: bg.lerp(accent, 0.36),
+                warn: rgb(at.warn),
+                bad: rgb(at.bad),
+            };
+        }
+        let p = winrust_common::style::pal();
+        if !winrust_common::style::style().light() {
+            let bg = rgb(p.bg);
+            let accent = rgb(p.accent);
+            let text = rgb(p.text);
+            let nav = bg.lerp(text, 0.035);
+            return Theme {
+                dark: true,
+                bg,
+                nav,
+                panel: bg.lerp(text, 0.065),
+                text,
+                dim: rgb(p.dim),
+                border: rgb(p.line),
+                sel: bg.lerp(accent, 0.22),
+                hover: rgb(p.hover),
+                accent,
+                heat0: bg.lerp(accent, 0.06),
+                heat1: bg.lerp(accent, 0.36),
+                warn: Rgb(255, 214, 10),
+                bad: Rgb(255, 69, 58),
+            };
+        }
+    }
+    theme(dark)
 }
 
 pub fn theme(dark: bool) -> Theme {
     if dark {
+        let bg = Rgb(18, 20, 26);
+        let accent = Rgb(86, 156, 255);
         Theme {
             dark,
-            bg: Rgb(22, 22, 24),
-            nav: Rgb(28, 28, 31),
-            panel: Rgb(36, 36, 40),
-            text: Rgb(245, 245, 247),
-            dim: Rgb(142, 142, 147),
-            border: Rgb(46, 46, 50),
-            sel: Rgb(44, 44, 49),
-            hover: Rgb(33, 33, 37),
-            accent: Rgb(10, 132, 255),
-            heat0: Rgb(16, 34, 60),
-            heat1: Rgb(20, 98, 196),
+            bg,
+            nav: Rgb(24, 27, 35),
+            panel: Rgb(30, 34, 44),
+            text: Rgb(242, 244, 248),
+            dim: Rgb(148, 154, 168),
+            border: Rgb(44, 48, 60),
+            sel: bg.lerp(accent, 0.22),
+            hover: Rgb(32, 36, 46),
+            accent,
+            heat0: bg.lerp(accent, 0.06),
+            heat1: bg.lerp(accent, 0.36),
             warn: Rgb(255, 214, 10),
-            bad: Rgb(255, 69, 58),
+            bad: Rgb(255, 82, 76),
         }
     } else {
+        let bg = Rgb(248, 249, 252);
+        let accent = Rgb(0, 113, 227);
         Theme {
             dark,
-            bg: Rgb(251, 251, 253),
-            nav: Rgb(242, 242, 247),
+            bg,
+            nav: Rgb(238, 241, 247),
             panel: Rgb(255, 255, 255),
-            text: Rgb(29, 29, 31),
-            dim: Rgb(110, 110, 115),
-            border: Rgb(229, 229, 234),
-            sel: Rgb(229, 229, 234),
-            hover: Rgb(238, 238, 242),
-            accent: Rgb(0, 113, 227),
-            heat0: Rgb(232, 241, 253),
-            heat1: Rgb(102, 166, 240),
+            text: Rgb(24, 26, 32),
+            dim: Rgb(106, 112, 124),
+            border: Rgb(222, 226, 234),
+            sel: bg.lerp(accent, 0.14),
+            hover: Rgb(232, 236, 244),
+            accent,
+            heat0: Rgb(235, 243, 254),
+            heat1: Rgb(126, 180, 245),
             warn: Rgb(178, 110, 0),
             bad: Rgb(215, 0, 21),
         }

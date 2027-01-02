@@ -31,6 +31,7 @@ impl<'a> G<'a> {
         }
     }
 
+    #[allow(dead_code)]
     pub fn frame(&self, r: R, c: Rgb) {
         unsafe {
             let prev = SetDCBrushColor(self.dc, c.c());
@@ -48,31 +49,104 @@ impl<'a> G<'a> {
     }
 
     pub fn round(&self, r: R, radius: i32, fill: Option<Rgb>, border: Option<Rgb>) {
-        let corner = if winrust_common::style::style().square() { 0 } else { radius };
+        if r.w() <= 0 || r.h() <= 0 {
+            return;
+        }
+        let corner = if winrust_common::style::style().square() { 0 } else { radius.max(0) };
         unsafe {
-            let brush: HBRUSH = match fill {
-                Some(c) => CreateSolidBrush(c.c()),
-                None => GetStockObject(NULL_BRUSH as i32) as HBRUSH,
-            };
-            let pen = match border {
-                Some(c) => CreatePen(PS_SOLID as i32, 1, c.c()),
-                None => GetStockObject(NULL_PEN as i32) as _,
-            };
-            let (ob, op) = (SelectObject(self.dc, brush as HGDIOBJ), SelectObject(self.dc, pen as HGDIOBJ));
-            RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, corner * 2, corner * 2);
-            SelectObject(self.dc, ob);
-            SelectObject(self.dc, op);
-            if fill.is_some() {
-                DeleteObject(brush as HGDIOBJ);
-            }
-            if border.is_some() {
-                DeleteObject(pen as HGDIOBJ);
+            use windows_sys::Win32::Graphics::GdiPlus::*;
+            let mut gp: *mut GpGraphics = null_mut();
+            if GdipCreateFromHDC(self.dc as _, &mut gp) == Ok && !gp.is_null() {
+                GdipSetSmoothingMode(gp, SmoothingModeAntiAlias);
+                GdipSetPixelOffsetMode(gp, PixelOffsetModeHalf);
+                let (x, y, w, h) = (r.l as f32, r.t as f32, r.w() as f32, r.h() as f32);
+                let make_path = |px: f32, py: f32, pw: f32, ph: f32, rad: f32| -> *mut GpPath {
+                    let mut path: *mut GpPath = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut path);
+                    let d = (rad * 2.0).min(pw).min(ph);
+                    if d <= 0.5 {
+                        GdipAddPathRectangle(path, px, py, pw, ph);
+                    } else {
+                        GdipAddPathArc(path, px, py, d, d, 180.0, 90.0);
+                        GdipAddPathArc(path, px + pw - d, py, d, d, 270.0, 90.0);
+                        GdipAddPathArc(path, px + pw - d, py + ph - d, d, d, 0.0, 90.0);
+                        GdipAddPathArc(path, px, py + ph - d, d, d, 90.0, 90.0);
+                        GdipClosePathFigure(path);
+                    }
+                    path
+                };
+                if let Some(c) = fill {
+                    let argb = 0xFF00_0000u32 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | (c.2 as u32);
+                    let mut br: *mut GpSolidFill = null_mut();
+                    if GdipCreateSolidFill(argb, &mut br) == Ok && !br.is_null() {
+                        let path = make_path(x, y, w, h, corner as f32);
+                        GdipFillPath(gp, br as *mut GpBrush, path);
+                        GdipDeletePath(path);
+                        GdipDeleteBrush(br as *mut GpBrush);
+                    }
+                }
+                if let Some(c) = border {
+                    let argb = 0xFF00_0000u32 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | (c.2 as u32);
+                    let mut pen: *mut GpPen = null_mut();
+                    if GdipCreatePen1(argb, 1.0, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                        let path = make_path(x + 0.5, y + 0.5, (w - 1.0).max(0.5), (h - 1.0).max(0.5), (corner as f32 - 0.5).max(0.0));
+                        GdipDrawPath(gp, pen, path);
+                        GdipDeletePath(path);
+                        GdipDeletePen(pen);
+                    }
+                }
+                GdipDeleteGraphics(gp);
+            } else {
+                let brush: HBRUSH = match fill {
+                    Some(c) => CreateSolidBrush(c.c()),
+                    None => GetStockObject(NULL_BRUSH as i32) as HBRUSH,
+                };
+                let pen = match border {
+                    Some(c) => CreatePen(PS_SOLID as i32, 1, c.c()),
+                    None => GetStockObject(NULL_PEN as i32) as _,
+                };
+                let (ob, op) = (SelectObject(self.dc, brush as HGDIOBJ), SelectObject(self.dc, pen as HGDIOBJ));
+                RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, corner * 2, corner * 2);
+                SelectObject(self.dc, ob);
+                SelectObject(self.dc, op);
+                if fill.is_some() {
+                    DeleteObject(brush as HGDIOBJ);
+                }
+                if border.is_some() {
+                    DeleteObject(pen as HGDIOBJ);
+                }
             }
             if let Some(c) = fill {
                 let rc = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
                 winrust_common::style::finish(self.dc as _, rc, c.c(), radius * 2);
             }
         }
+    }
+
+    /// Anti-aliased gradient polygon fill under a performance series curve.
+    pub fn graph_area(&self, pts: &[POINT], bounds: R, c: Rgb, top_alpha: u8, bot_alpha: u8) {
+        if pts.len() < 3 || bounds.h() <= 0 {
+            return;
+        }
+        unsafe {
+            use windows_sys::Win32::Graphics::GdiPlus::*;
+            let mut gp: *mut GpGraphics = null_mut();
+            if GdipCreateFromHDC(self.dc as _, &mut gp) == Ok && !gp.is_null() {
+                GdipSetSmoothingMode(gp, SmoothingModeAntiAlias);
+                let gpts: Vec<PointF> = pts.iter().map(|p| PointF { X: p.x as f32, Y: p.y as f32 }).collect();
+                let top_c = (top_alpha as u32) << 24 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | (c.2 as u32);
+                let bot_c = (bot_alpha as u32) << 24 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | (c.2 as u32);
+                let (p0, p1) = (PointF { X: bounds.l as f32, Y: bounds.t as f32 }, PointF { X: bounds.l as f32, Y: bounds.b as f32 });
+                let mut br: *mut GpLineGradient = null_mut();
+                if GdipCreateLineBrush(&p0, &p1, top_c, bot_c, WrapModeTileFlipXY, &mut br) == Ok && !br.is_null() {
+                    GdipFillPolygon(gp, br as *mut GpBrush, gpts.as_ptr(), gpts.len() as i32, FillModeAlternate);
+                    GdipDeleteBrush(br as *mut GpBrush);
+                }
+                GdipDeleteGraphics(gp);
+                return;
+            }
+        }
+        self.polygon(pts, self.th.bg.lerp(c, top_alpha as f32 / 255.0));
     }
 
     /// Текст в прямоугольнике. `flags` — DT_*; по умолчанию слева, по центру по вертикали, с многоточием.
@@ -156,6 +230,21 @@ impl<'a> G<'a> {
             return;
         }
         unsafe {
+            use windows_sys::Win32::Graphics::GdiPlus::*;
+            let mut gp: *mut GpGraphics = null_mut();
+            if GdipCreateFromHDC(self.dc as _, &mut gp) == Ok && !gp.is_null() {
+                GdipSetSmoothingMode(gp, SmoothingModeAntiAlias);
+                let argb = 0xFF00_0000u32 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | (c.2 as u32);
+                let mut pen: *mut GpPen = null_mut();
+                if GdipCreatePen1(argb, (width as f32).max(1.35), UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                    GdipSetPenLineJoin(pen, LineJoinRound);
+                    let gpts: Vec<PointF> = pts.iter().map(|p| PointF { X: p.x as f32, Y: p.y as f32 }).collect();
+                    GdipDrawLines(gp, pen, gpts.as_ptr(), gpts.len() as i32);
+                    GdipDeletePen(pen);
+                }
+                GdipDeleteGraphics(gp);
+                return;
+            }
             let pen = CreatePen(PS_SOLID as i32, width, c.c());
             let old = SelectObject(self.dc, pen as HGDIOBJ);
             Polyline(self.dc, pts.as_ptr(), pts.len() as i32);

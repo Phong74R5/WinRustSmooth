@@ -155,7 +155,35 @@ pub(crate) fn clear_caches() {
     THUMBS.with_borrow_mut(|c| c.clear(free_bitmap));
 }
 
-/// The picture scaled to `w`x`h`; the desktop colour where there is none (or GDI+ cannot read it).
+/// Decodes `path` via Windows Imaging Component (WIC) into a 32-bit top-down BGRA bitmap so formats GDI+ skips (e.g. WebP) still preview cleanly.
+unsafe fn wic_decode_bmp(dc: HDC, path: &std::path::Path) -> Option<(HBITMAP, i32, i32)> {
+    use windows::Win32::{
+        Graphics::Imaging::*,
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    };
+    use windows::core::HSTRING;
+    let factory: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let decoder = unsafe { factory.CreateDecoderFromFilename(&HSTRING::from(path), None, windows::Win32::Foundation::GENERIC_READ, WICDecodeMetadataCacheOnDemand) }.ok()?;
+    let frame = unsafe { decoder.GetFrame(0) }.ok()?;
+    let (mut iw, mut ih) = (0u32, 0u32);
+    unsafe { frame.GetSize(&mut iw, &mut ih) }.ok()?;
+    if iw == 0 || ih == 0 {
+        return None;
+    }
+    let converter = unsafe { factory.CreateFormatConverter() }.ok()?;
+    unsafe { converter.Initialize(&frame, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom) }.ok()?;
+    let stride = iw.checked_mul(4)?;
+    let buf_len = stride.checked_mul(ih)? as usize;
+    let (bmp, bits) = unsafe { glass::dib(dc, iw as i32, ih as i32) }?;
+    let dst = unsafe { std::slice::from_raw_parts_mut(bits as *mut u8, buf_len) };
+    if unsafe { converter.CopyPixels(null(), stride, dst) }.is_err() {
+        unsafe { DeleteObject(bmp as _) };
+        return None;
+    }
+    Some((bmp, iw as i32, ih as i32))
+}
+
+/// The picture scaled to `w`x`h`; the desktop colour where there is none (or neither GDI+ nor WIC can read it).
 pub(crate) unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i32) -> HBITMAP {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     unsafe {
@@ -193,6 +221,16 @@ pub(crate) unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w
                     GdipDeleteGraphics(g);
                 }
                 GdipDisposeImage(img); // releases the file
+            } else if let Some((decoded, iw, ih)) = wic_decode_bmp(dc, path) {
+                let src = CreateCompatibleDC(dc);
+                let was = SelectObject(src, decoded as _);
+                let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(iw, ih, w, h);
+                SetStretchBltMode(mem, HALFTONE);
+                SetBrushOrgEx(mem, 0, 0, null_mut());
+                StretchBlt(mem, 0, 0, w, h, src, x, y, cw, ch, SRCCOPY);
+                SelectObject(src, was);
+                DeleteDC(src);
+                DeleteObject(decoded as _);
             }
         }
         SelectObject(mem, old);
@@ -212,6 +250,7 @@ pub(super) unsafe fn picture(dc: HDC, r: RECT, d: i32, source: (Option<&std::pat
 }
 
 unsafe fn draw_picture(dc: HDC, r: RECT, d: i32, slot: Slot, source: (Option<&std::path::Path>, Option<std::time::SystemTime>)) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if w <= 0 || h <= 0 {
         return;
@@ -230,16 +269,53 @@ unsafe fn draw_picture(dc: HDC, r: RECT, d: i32, slot: Slot, source: (Option<&st
                 b
             }
         };
-        let mem = CreateCompatibleDC(dc);
-        let old = SelectObject(mem, bmp);
-        let saved = SaveDC(dc);
-        let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
-        ExtSelectClipRgn(dc, rgn, RGN_AND);
-        BitBlt(dc, r.left, r.top, w, h, mem, 0, 0, SRCCOPY);
-        RestoreDC(dc, saved);
-        DeleteObject(rgn as _);
-        SelectObject(mem, old);
-        DeleteDC(mem);
+        // Anti-aliased rounded blit via GDI+ texture brush so corners are smooth and seamless across scroll/DPI slices.
+        let mut gp_bmp: *mut GpBitmap = null_mut();
+        let mut drew = false;
+        if GdipCreateBitmapFromHBITMAP(bmp, null_mut(), &mut gp_bmp) == Ok && !gp_bmp.is_null() {
+            glass::with_canvas(dc, |g| {
+                let mut brush: *mut GpTexture = null_mut();
+                if GdipCreateTexture(gp_bmp as *mut GpImage, WrapModeClamp, &mut brush) == Ok && !brush.is_null() {
+                    GdipTranslateTextureTransform(brush, r.left as f32, r.top as f32, MatrixOrderPrepend);
+                    let mut path: *mut GpPath = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut path);
+                    let (x, y, wf, hf) = (r.left as f32, r.top as f32, w as f32, h as f32);
+                    let df = (d as f32).min(wf).min(hf);
+                    if df <= 0.5 {
+                        GdipAddPathRectangle(path, x, y, wf, hf);
+                    } else {
+                        GdipAddPathArc(path, x, y, df, df, 180.0, 90.0);
+                        GdipAddPathArc(path, x + wf - df, y, df, df, 270.0, 90.0);
+                        GdipAddPathArc(path, x + wf - df, y + hf - df, df, df, 0.0, 90.0);
+                        GdipAddPathArc(path, x, y + hf - df, df, df, 90.0, 90.0);
+                        GdipClosePathFigure(path);
+                    }
+                    GdipFillPath(g, brush as *mut GpBrush, path);
+                    // Crisp subtle hairline glass border around the wallpaper frame
+                    let mut pen: *mut GpPen = null_mut();
+                    if GdipCreatePen1(0x36_FF_FF_FF, 1.0, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                        GdipDrawPath(g, pen, path);
+                        GdipDeletePen(pen);
+                    }
+                    GdipDeletePath(path);
+                    GdipDeleteBrush(brush as *mut GpBrush);
+                    drew = true;
+                }
+            });
+            GdipDisposeImage(gp_bmp as *mut GpImage);
+        }
+        if !drew {
+            let mem = CreateCompatibleDC(dc);
+            let old = SelectObject(mem, bmp);
+            let saved = SaveDC(dc);
+            let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
+            ExtSelectClipRgn(dc, rgn, RGN_AND);
+            BitBlt(dc, r.left, r.top, w, h, mem, 0, 0, SRCCOPY);
+            RestoreDC(dc, saved);
+            DeleteObject(rgn as _);
+            SelectObject(mem, old);
+            DeleteDC(mem);
+        }
     }
 }
 

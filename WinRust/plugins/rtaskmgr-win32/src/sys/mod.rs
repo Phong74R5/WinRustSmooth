@@ -141,12 +141,16 @@ pub fn cut_border(h: winapi::shared::windef::HWND) {
     }
 }
 
-/// Тёмная/светлая рамка и заголовок окна.
+/// Тёмная/светлая рамка, скругление и заголовок окна в стиле WinRustSmooth.
 pub fn set_titlebar(h: winapi::shared::windef::HWND, th: crate::ui::Theme) {
     // Windows 10 keeps the dark/light fallback when the Windows 11 colour attributes are unsupported.
     winrust_common::style::set_dark_title_bar(h.cast(), th.dark);
+    let corner: u32 = if winrust_common::style::style().square() { 1 } else { 2 }; // DWMWCP_DONOTROUND / DWMWCP_ROUND
+    let border = th.border.lerp(th.text, if th.dark { 0.14 } else { 0.10 }).c();
     for (attr, value) in [
-        (35, th.bg.c()),      // DWMWA_CAPTION_COLOR
+        (33, corner),         // DWMWA_WINDOW_CORNER_PREFERENCE
+        (34, border),         // DWMWA_BORDER_COLOR
+        (35, th.nav.c()),     // DWMWA_CAPTION_COLOR
         (36, th.text.c()),    // DWMWA_TEXT_COLOR
     ] {
         unsafe { DwmSetWindowAttribute(h, attr, std::ptr::from_ref(&value).cast(), 4) };

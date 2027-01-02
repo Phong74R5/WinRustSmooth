@@ -9,26 +9,27 @@ use winrust_common::{t, tf};
 
 mod driver;
 mod guard;
+mod inspector;
 mod menu;
 mod properties;
 
 use guard::{Guard, PROTECTED, removal};
 
 #[derive(Clone)]
-struct Dev {
-    data: SP_DEVINFO_DATA,
-    name: String,
-    class: String,
-    maker: String,
-    hwid: String,
-    problem: u32,
-    absent: bool,
+pub(super) struct Dev {
+    pub(super) data: SP_DEVINFO_DATA,
+    pub(super) name: String,
+    pub(super) class: String,
+    pub(super) maker: String,
+    pub(super) hwid: String,
+    pub(super) problem: u32,
+    pub(super) absent: bool,
 }
 
 thread_local! {
-    static DEVS: RefCell<Vec<Dev>> = const { RefCell::new(Vec::new()) };
+    pub(super) static DEVS: RefCell<Vec<Dev>> = const { RefCell::new(Vec::new()) };
     static SET: Cell<HDEVINFO> = const { Cell::new(0 as HDEVINFO) };
-    static CTL: Cell<[isize; 2]> = const { Cell::new([0; 2]) }; // tree, info
+    static CTL: Cell<[isize; 7]> = const { Cell::new([0; 7]) }; // tree, inspector, search, scan, hidden, refresh, admin
     static HIDDEN: Cell<bool> = const { Cell::new(false) };
     static CLASSES: RefCell<Vec<(HTREEITEM, String)>> = const { RefCell::new(Vec::new()) }; // the top rows of the tree
 }
@@ -75,23 +76,43 @@ fn load() {
         }
         devs.push(Dev { data: d, name, class: property(set, &d, SPDRP_CLASS), maker: property(set, &d, SPDRP_MFG), hwid: property(set, &d, SPDRP_HARDWAREID), problem, absent });
     }
+    DEVS.set(devs);
+    populate_tree();
+}
+
+/// Rebuilds the tree from `DEVS` applying the live search query from the toolbar filter box.
+fn populate_tree() {
     let tree = ctl_h(0);
-    // the classes that are open and the device that is selected stay so in the new list
+    let needle = text(ctl_h(2)).trim().to_lowercase();
+    let filtering = !needle.is_empty();
     let open: Vec<String> = CLASSES.take().into_iter().filter(|c| send(tree, TVM_GETITEMSTATE, c.0 as usize, TVIS_EXPANDED as isize) as u32 & TVIS_EXPANDED != 0).map(|c| c.1).collect();
     let was = selected_dev().map(|d| d.data.DevInst);
     let mut again = 0;
+    send(tree, WM_SETREDRAW, 0, 0);
     send(tree, TVM_DELETEITEM, 0, TVI_ROOT);
+
+    let devs = DEVS.with_borrow(Clone::clone);
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, d) in devs.iter().enumerate() {
         let mut b = [0u16; 256];
         let ok = unsafe { SetupDiGetClassDescriptionW(&d.data.ClassGuid, b.as_mut_ptr(), 256, null_mut()) } != 0;
-        groups.entry(if ok { from_w(&b) } else { t!("Другие устройства", "Other devices", ar: "أجهزة أخرى", zh: "其他设备", tw: "其他裝置", uk: "Інші пристрої", es: "Otros dispositivos", fr: "Autres périphériques", de: "Andere Geräte", tr: "Diğer aygıtlar", pl: "Inne urządzenia").into() }).or_default().push(i);
+        let class_title = if ok { from_w(&b) } else { t!("Другие устройства", "Other devices", ar: "أجهزة أخرى", zh: "其他设备", tw: "其他裝置", uk: "Інші пристрої", es: "Otros dispositivos", fr: "Autres périphériques", de: "Andere Geräte", tr: "Diğer aygıtlar", pl: "Inne urządzenia").into() };
+        if filtering {
+            let hit = d.name.to_lowercase().contains(&needle)
+                || d.maker.to_lowercase().contains(&needle)
+                || d.class.to_lowercase().contains(&needle)
+                || d.hwid.to_lowercase().contains(&needle)
+                || class_title.to_lowercase().contains(&needle);
+            if !hit {
+                continue;
+            }
+        }
+        groups.entry(class_title).or_default().push(i);
     }
-    DEVS.set(devs.clone());
     for (class, mut ids) in groups {
         ids.sort_by_key(|&i| devs[i].name.to_lowercase());
         let top = node(tree, 0, &class, -1, true);
-        let mut unfold = open.contains(&class);
+        let mut unfold = filtering || open.contains(&class);
         CLASSES.with_borrow_mut(|c| c.push((top, class)));
         for i in ids {
             let d = &devs[i];
@@ -110,10 +131,12 @@ fn load() {
             expand(tree, top);
         }
     }
-    set_text(ctl_h(1), "");
+    send(tree, WM_SETREDRAW, 1, 0);
+    unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(tree, null(), 1) };
     if again != 0 {
-        send(tree, TVM_SELECTITEM, TVGN_CARET as usize, again); // shows its details too
+        send(tree, TVM_SELECTITEM, TVGN_CARET as usize, again);
     }
+    inspector::refresh();
 }
 
 fn selected_dev() -> Option<Dev> {
@@ -122,7 +145,7 @@ fn selected_dev() -> Option<Dev> {
     DEVS.with_borrow(|v| v.get(i).cloned())
 }
 
-fn problem_text(code: u32) -> String {
+pub(super) fn problem_text(code: u32) -> String {
     match code {
         0 => t!("Работает нормально", "Working properly", ar: "يعمل بشكل صحيح", zh: "运转正常", tw: "運作正常", uk: "Працює нормально", es: "Funciona correctamente", fr: "Fonctionne correctement", de: "Funktioniert einwandfrei", tr: "Düzgün çalışıyor", pl: "Działa poprawnie").into(),
         22 => t!("Отключено (код 22)", "Disabled (code 22)", ar: "معطّل (الرمز 22)", zh: "已禁用 (代码 22)", tw: "已停用 (代碼 22)", uk: "Вимкнено (код 22)", es: "Deshabilitado (código 22)", fr: "Désactivé (code 22)", de: "Deaktiviert (Code 22)", tr: "Devre dışı (kod 22)", pl: "Wyłączone (kod 22)").into(),
@@ -132,13 +155,7 @@ fn problem_text(code: u32) -> String {
 }
 
 fn describe() {
-    let s = selected_dev().map_or(String::new(), |d| {
-        let status = if d.absent { t!("Не подключено", "Not connected", ar: "غير متصل", zh: "未连接", tw: "未連線", uk: "Не підключено", es: "No conectado", fr: "Non connecté", de: "Nicht angeschlossen", tr: "Bağlı değil", pl: "Nie podłączono").into() } else { problem_text(d.problem) };
-        let driver = driver::line(&d.data);
-        let driver = if driver.is_empty() { driver } else { format!("{}: {driver}\r\n", t!("Драйвер", "Driver", ar: "برنامج التشغيل", ja: "ドライバー", pt: "Driver", zh: "驱动程序", es: "Controlador", de: "Treiber", fr: "Pilote", tr: "Sürücü", tw: "驅動程式", uk: "Драйвер", pl: "Sterownik")) };
-        format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\n{driver}ID: {}", d.name, t!("Состояние", "Status", ar: "الحالة", zh: "状态", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum", pl: "Stan"), status, t!("Изготовитель", "Manufacturer", ar: "الشركة المصنّعة", zh: "制造商", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici", pl: "Producent"), d.maker, t!("Класс", "Class", ar: "الفئة", zh: "类别", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf", pl: "Klasa"), d.class, d.hwid)
-    });
-    set_text(ctl_h(1), &s);
+    inspector::refresh();
 }
 
 fn change(h: HWND, enable: bool) {
@@ -227,8 +244,19 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     match msg {
         WM_CREATE => {
             let tree = tree(h, 1);
-            let info = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 2);
-            CTL.set([tree as isize, info as isize]);
+            let panel = inspector::create(h);
+            let search = ctl(h, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 20);
+            send(search, EM_SETCUEBANNER, 1, w(t!("Поиск устройств, драйверов, ID…", "Search devices, drivers, hardware ID…", zh: "搜索设备、驱动、硬件 ID…", tw: "搜尋裝置、驅動程式、硬體 ID…")).as_ptr() as isize);
+            let mk_btn = |id: usize, title: &str| {
+                let b = ctl(h, "BUTTON", title, WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id);
+                set_kind(b, KIND_FLAT);
+                b
+            };
+            let btn_scan = mk_btn(3, t!("Сканировать", "Scan", zh: "扫描", tw: "掃描"));
+            let btn_hidden = mk_btn(9, t!("Скрытые", "Hidden", zh: "隐藏设备", tw: "隱藏裝置"));
+            let btn_refresh = mk_btn(4, t!("Обновить", "Refresh", zh: "刷新", tw: "重新整理"));
+            let btn_admin = mk_btn(5, t!("Админ", "Admin", zh: "管理员", tw: "系統管理員"));
+            CTL.set([tree as isize, panel as isize, search as isize, btn_scan as isize, btn_hidden as isize, btn_refresh as isize, btn_admin as isize]);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[
                 (1, t!("Включить", "Enable", ar: "تمكين", zh: "启用", tw: "啟用", uk: "Увімкнути", es: "Habilitar", fr: "Activer", de: "Aktivieren", tr: "Etkinleştir", pl: "Włącz")),
                 (2, t!("Отключить…", "Disable…", ar: "تعطيل…", zh: "禁用…", tw: "停用…", uk: "Вимкнути…", es: "Deshabilitar…", fr: "Désactiver…", de: "Deaktivieren…", tr: "Devre dışı bırak…", pl: "Wyłącz…")),
@@ -247,8 +275,33 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            place(ctl_h(0), 0, 0, cx * 3 / 5, cy);
-            place(ctl_h(1), cx * 3 / 5, 0, cx - cx * 3 / 5, cy);
+            let bar_h = px(50);
+            let pad = px(12);
+            let btn_h = px(30);
+            let btn_y = (bar_h - btn_h) / 2;
+            let gap = px(6);
+            let mut right = cx - pad;
+            for (idx, w_dp) in [(6, 78), (5, 84), (4, 84), (3, 82)] {
+                let bw = px(w_dp);
+                right -= bw;
+                place(ctl_h(idx), right, btn_y, bw, btn_h);
+                right -= gap;
+            }
+            let search_w = (right - pad - px(6)).max(px(120));
+            place(ctl_h(2), pad, (bar_h - px(28)) / 2, search_w, px(28));
+            let split = (cx * 52 / 100).max(px(260)).min(cx - px(260));
+            place(ctl_h(0), pad, bar_h + px(6), split - pad - px(6), cy - bar_h - px(16));
+            place(ctl_h(1), split + px(1), bar_h + px(1), cx - split - px(1), cy - bar_h - px(1));
+        }
+        WM_PAINT => {
+            let p = winrust_common::style::pal();
+            crate::draw::paint(h, |dc, all| {
+                crate::draw::fill(dc, &all, p.bg);
+                let bar_h = px(50);
+                let split = (all.right * 52 / 100).max(px(260)).min(all.right - px(260));
+                crate::draw::fill(dc, &RECT { left: 0, top: bar_h, right: all.right, bottom: bar_h + 1 }, p.line);
+                crate::draw::fill(dc, &RECT { left: split, top: bar_h + 1, right: split + 1, bottom: all.bottom }, p.line);
+            });
         }
         WM_NOTIFY => {
             if notification(lp) == (1, TVN_SELCHANGEDW) {
@@ -256,23 +309,35 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
         }
         WM_CONTEXTMENU if wp as isize == CTL.get()[0] => menu::open(h, lp),
-        // menu and keys only: a control with the same id (the path field, the details box) sends WM_COMMAND too
-        WM_COMMAND if lp == 0 => match wp & 0xffff {
-            1 => change(h, true),
-            2 => change(h, false),
-            3 => rescan(),
-            4 => load(),
-            5 => elevate(h, "devices"),
-            6 => driver(h, Driver::Update),
-            7 => driver(h, Driver::Rollback),
-            8 => driver(h, Driver::Uninstall),
-            10 => properties::open(h),
-            9 => {
-                HIDDEN.set(!HIDDEN.get());
-                load();
+        WM_COMMAND => {
+            let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
+            if id == 20 && lp != 0 && code == EN_CHANGE {
+                populate_tree();
+                return 0;
             }
-            _ => {}
-        },
+            if lp != 0 && code != BN_CLICKED {
+                return 0;
+            }
+            match id {
+                1 => change(h, true),
+                2 => change(h, false),
+                3 => rescan(),
+                4 => load(),
+                5 => elevate(h, "devices"),
+                6 => driver(h, Driver::Update),
+                7 => driver(h, Driver::Rollback),
+                8 => driver(h, Driver::Uninstall),
+                10 => properties::open(h),
+                9 => {
+                    let on = !HIDDEN.get();
+                    HIDDEN.set(on);
+                    unsafe { SetPropW(ctl_h(4), w("wr-active").as_ptr(), if on { 1usize as HANDLE } else { null_mut() }) };
+                    unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(ctl_h(4), null(), 1) };
+                    load();
+                }
+                _ => {}
+            }
+        }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
@@ -280,7 +345,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", ar: "إدارة الأجهزة", zh: "设备管理器", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", fr: "Gestionnaire de périphériques", de: "Geräte-Manager", tr: "Aygıt Yöneticisi", pl: "Menedżer urządzeń"), 860, 600, proc, MAIN, 0);
+    let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", ar: "إدارة الأجهزة", zh: "设备管理器", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", fr: "Gestionnaire de périphériques", de: "Geräte-Manager", tr: "Aygıt Yöneticisi", pl: "Menedżer urządzeń"), 980, 640, proc, MAIN, 0);
     keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }

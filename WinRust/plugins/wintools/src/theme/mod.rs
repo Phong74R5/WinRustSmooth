@@ -172,6 +172,8 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
         "systreeview32" => {
             send(h, TVM_SETBKCOLOR, 0, p.bg as isize);
             send(h, TVM_SETTEXTCOLOR, 0, p.text as isize);
+            send(h, TVM_SETITEMHEIGHT, px(28) as usize, 0);
+            send(h, TVM_SETINDENT, px(18) as usize, 0);
         }
         _ => {}
     }
@@ -195,10 +197,12 @@ unsafe extern "system" fn swap_font(h: HWND, lp: LPARAM) -> i32 {
 fn apply(main: HWND) {
     let p = pal();
     let dark = !style::style().light() as i32;
+    let corner: u32 = if style::style().square() { 1 } else { 2 }; // DWMWCP_DONOTROUND / DWMWCP_ROUND
+    let border = crate::anim::mix(p.bg, p.text, if style::style().light() { 0.16 } else { 0.22 });
     unsafe {
-        // 20 dark title bar, 35 caption colour, 36 caption text (the last two are Windows 11 only, ignored elsewhere)
+        // 20 dark title bar, 33 rounded corners, 34 border colour, 35 caption colour, 36 caption text (Windows 11)
         let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() { p.bg } else { strip() };
-        for (attr, value) in [(20, dark as u32), (35, caption), (36, p.text)] {
+        for (attr, value) in [(20, dark as u32), (33, corner), (34, border), (35, caption), (36, p.text)] {
             DwmSetWindowAttribute(main, attr, (&value as *const u32).cast(), 4);
         }
         EnumChildWindows(main, Some(style_child), 0);

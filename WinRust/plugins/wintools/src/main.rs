@@ -68,6 +68,23 @@ fn main() {
         unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(gui::w(&format!("WinRust.{tool}")).as_ptr()) };
     }
     theme::load();
+    // Anti-aliased GDI+ graphics for every tool window.
+    let _gdip = {
+        use windows_sys::Win32::Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput};
+        struct Gdip(usize);
+        impl Drop for Gdip {
+            fn drop(&mut self) {
+                if self.0 != 0 {
+                    unsafe { GdiplusShutdown(self.0) };
+                }
+            }
+        }
+        let mut token = 0usize;
+        let mut input: GdiplusStartupInput = unsafe { std::mem::zeroed() };
+        input.GdiplusVersion = 1;
+        unsafe { GdiplusStartup(&mut token, &input, std::ptr::null_mut()) };
+        Gdip(token)
+    };
     match tool.as_str() {
         "notepad" => notepad::run(file),
         "calc" => calc::run(),

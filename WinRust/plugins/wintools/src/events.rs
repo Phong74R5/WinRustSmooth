@@ -42,7 +42,7 @@ impl Drop for Evt {
 
 thread_local! {
     static EVENTS: RefCell<Vec<Evt>> = const { RefCell::new(Vec::new()) };
-    static CTL: Cell<[isize; 5]> = const { Cell::new([0; 5]) }; // log combo, list, message, level combo, search
+    static CTL: Cell<[isize; 7]> = const { Cell::new([0; 7]) }; // log combo, list, message, level combo, search, refresh btn, export btn
     static ROWS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) }; // list row -> event
 }
 
@@ -217,20 +217,50 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let search = ctl(h, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 5);
             send(search, EM_SETCUEBANNER, 1, w(t!("Поиск: источник, код, текст", "Search: source, id, text", ar: "البحث: المصدر والمعرّف والنص", zh: "搜索：来源、ID、文本", tw: "搜尋：來源、識別碼、文字", uk: "Пошук: джерело, код, текст", es: "Buscar: origen, id, texto", fr: "Rechercher : source, ID, texte", de: "Suche: Quelle, ID, Text", tr: "Ara: kaynak, kimlik, metin", pl: "Szukaj: źródło, identyfikator, tekst")).as_ptr() as isize);
             send(combo, CB_SETCURSEL, 0, 0);
-            let list = list(h, 2, &[(t!("Уровень", "Level", ar: "المستوى", zh: "级别", tw: "層級", uk: "Рівень", es: "Nivel", fr: "Niveau", de: "Ebene", tr: "Düzey", pl: "Poziom"), 130), (t!("Время", "Time", ar: "الوقت", zh: "时间", tw: "時間", uk: "Час", es: "Hora", fr: "Date et heure", de: "Zeit", tr: "Zaman", pl: "Czas"), 150), (t!("Источник", "Source", ar: "المصدر", zh: "来源", tw: "來源", uk: "Джерело", es: "Origen", fr: "Source", de: "Quelle", tr: "Kaynak", pl: "Źródło"), 340), (t!("Код", "ID", ar: "ID", zh: "ID", tw: "識別碼", uk: "Код", es: "Id", fr: "ID", de: "ID", tr: "Kimlik", pl: "ID"), 70)]);
-            let text = ctl(h, "EDIT", "", WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 3);
-            CTL.set([combo as isize, list as isize, text as isize, level as isize, search as isize]);
+            let list = list(h, 2, &[(t!("Уровень", "Level", ar: "المستوى", zh: "级别", tw: "層級", uk: "Рівень", es: "Nivel", fr: "Niveau", de: "Ebene", tr: "Düzey", pl: "Poziom"), 130), (t!("Время", "Time", ar: "الوقت", zh: "时间", tw: "時間", uk: "Час", es: "Hora", fr: "Date et heure", de: "Zeit", tr: "Zaman", pl: "Czas"), 155), (t!("Источник", "Source", ar: "المصدر", zh: "来源", tw: "來源", uk: "Джерело", es: "Origen", fr: "Source", de: "Quelle", tr: "Kaynak", pl: "Źródło"), 350), (t!("Код", "ID", ar: "ID", zh: "ID", tw: "識別碼", uk: "Код", es: "Id", fr: "ID", de: "ID", tr: "Kimlik", pl: "ID"), 74)]);
+            let text = ctl(h, "EDIT", "", WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32, 0, 3);
+            let btn_refresh = ctl(h, "BUTTON", t!("Обновить", "Refresh", zh: "刷新", tw: "重新整理"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 2);
+            set_kind(btn_refresh, KIND_FLAT);
+            let btn_export = ctl(h, "BUTTON", t!("Экспорт…", "Export…", zh: "导出…", tw: "匯出…"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 6);
+            set_kind(btn_export, KIND_FLAT);
+            CTL.set([combo as isize, list as isize, text as isize, level as isize, search as isize, btn_refresh as isize, btn_export as isize]);
             sort_mark(list, rows::sorted_by().0, rows::sorted_by().1);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[(8, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ar: "نسخ\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C", pl: "Kopiuj\tCtrl+C")), (0, ""), (2, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", zh: "刷新\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5", pl: "Odśwież\tF5")), (9, t!("Открыть сохранённый журнал…", "Open saved log…", ar: "فتح سجل محفوظ…", ja: "保存されたログを開く…", pt: "Abrir log salvo…", zh: "打开保存的日志…", es: "Abrir registro guardado…", de: "Gespeichertes Protokoll öffnen…", fr: "Ouvrir un journal enregistré…", tr: "Kayıtlı günlüğü aç…", tw: "開啟已儲存的記錄檔…", uk: "Відкрити збережений журнал…", pl: "Otwórz zapisany dziennik…")), (6, t!("Экспорт в .evtx…", "Export as .evtx…", ar: "التصدير بصيغة .evtx…", zh: "导出为 .evtx…", tw: "匯出為 .evtx…", uk: "Експорт у .evtx…", es: "Exportar como .evtx…", fr: "Exporter en .evtx…", de: "Als .evtx exportieren…", tr: ".evtx olarak dışa aktar…", pl: "Eksportuj jako .evtx…")), (7, t!("Очистить журнал…", "Clear log…", ar: "مسح السجل…", zh: "清除日志…", tw: "清除記錄…", uk: "Очистити журнал…", es: "Borrar registro…", fr: "Effacer le journal…", de: "Protokoll löschen…", tr: "Günlüğü temizle…", pl: "Wyczyść dziennik…")), (3, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", zh: "以管理员身份重新启动", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat", pl: "Uruchom ponownie jako administrator"))])]);
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            let (top, low) = (px(32), cy / 3);
-            place(ctl_h(0), px(4), px(4), px(380), px(400));
-            place(ctl_h(3), px(390), px(4), px(190), px(200));
-            place(ctl_h(4), px(586), px(4), cx - px(590), px(24));
-            place(ctl_h(1), 0, top, cx, cy - top - low);
-            place(ctl_h(2), 0, cy - low, cx, low);
+            let bar_h = px(48);
+            let pad = px(12);
+            let gap = px(8);
+            let btn_h = px(28);
+            let btn_y = (bar_h - btn_h) / 2;
+            let exp_w = px(84);
+            let ref_w = px(84);
+            let right_btns = exp_w + ref_w + gap * 2;
+            let combo_w = px(260).min((cx - right_btns - pad * 2) / 3).max(px(140));
+            let level_w = px(170).min((cx - right_btns - pad * 2) / 4).max(px(110));
+            place(ctl_h(0), pad, (bar_h - px(26)) / 2, combo_w, px(360));
+            place(ctl_h(3), pad + combo_w + gap, (bar_h - px(26)) / 2, level_w, px(200));
+            let search_x = pad + combo_w + level_w + gap * 2;
+            let search_w = (cx - pad - right_btns - search_x).max(px(100));
+            place(ctl_h(4), search_x, btn_y, search_w, btn_h);
+            place(ctl_h(5), cx - pad - exp_w - gap - ref_w, btn_y, ref_w, btn_h);
+            place(ctl_h(6), cx - pad - exp_w, btn_y, exp_w, btn_h);
+            let body_h = (cy - bar_h - px(1)).max(0);
+            let low = body_h / 3;
+            place(ctl_h(1), 0, bar_h + px(1), cx, (body_h - low - px(1)).max(0));
+            place(ctl_h(2), px(12), cy - low + px(6), (cx - px(24)).max(0), (low - px(12)).max(0));
+        }
+        WM_PAINT => {
+            let p = winrust_common::style::pal();
+            crate::draw::paint(h, |dc, all| {
+                crate::draw::fill(dc, &all, p.bg);
+                let bar_h = px(48);
+                let body_h = (all.bottom - bar_h - px(1)).max(0);
+                let split_y = all.bottom - body_h / 3;
+                crate::draw::fill(dc, &RECT { left: 0, top: bar_h, right: all.right, bottom: bar_h + 1 }, p.line);
+                crate::draw::fill(dc, &RECT { left: 0, top: split_y, right: all.right, bottom: split_y + 1 }, p.line);
+            });
         }
         WM_NOTIFY => {
             let (id, code) = notification(lp);
@@ -257,9 +287,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             match id {
                 1 | 4 if lp != 0 && code == CBN_SELCHANGE => load(h),
                 5 if lp != 0 && code == EN_CHANGE => show(),
-                2 if lp == 0 => load(h),
+                2 if lp == 0 || code == BN_CLICKED => load(h),
                 3 if lp == 0 => elevate(h, "events"),
-                6 if lp == 0 => {
+                6 if lp == 0 || code == BN_CLICKED => {
                     export(h, query());
                 }
                 7 if lp == 0 => clear_log(h),

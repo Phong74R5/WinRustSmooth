@@ -4,10 +4,14 @@ use crate::util::{take, thread};
 use crate::Post;
 use windows::core::*;
 use windows::Win32::Foundation::{RECT, WAIT_OBJECT_0};
+use windows::Win32::Graphics::Gdi::{GetSysColor, COLOR_DESKTOP};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{
+    SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
+};
 
 fn desktop() -> Result<IDesktopWallpaper> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
@@ -23,6 +27,63 @@ fn monitor(d: &IDesktopWallpaper, x: i32, y: i32) -> Option<HSTRING> {
 }
 fn holds(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+
+/// Reads a string value from HKCU.
+fn reg_string(subkey: PCWSTR, value: PCWSTR) -> Option<String> {
+    unsafe {
+        let mut buf = [0u16; 1024];
+        let mut len = (buf.len() * 2) as u32;
+        if RegGetValueW(HKEY_CURRENT_USER, subkey, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut len)).is_err() {
+            return None;
+        }
+        let chars = (len as usize / 2).saturating_sub(1);
+        let s = String::from_utf16_lossy(&buf[..chars]);
+        let trimmed = s.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+}
+
+fn reg_dword(subkey: PCWSTR, value: PCWSTR) -> Option<u32> {
+    unsafe {
+        let mut out = 0u32;
+        let mut len = std::mem::size_of::<u32>() as u32;
+        RegGetValueW(HKEY_CURRENT_USER, subkey, value, RRF_RT_REG_DWORD, None, Some((&mut out as *mut u32).cast()), Some(&mut len))
+            .ok()
+            .ok()
+            .map(|()| out)
+    }
+}
+
+fn parse_rgb_triad(s: &str) -> Option<(u8, u8, u8)> {
+    let mut parts = s.split_whitespace();
+    let r = parts.next()?.parse().ok()?;
+    let g = parts.next()?.parse().ok()?;
+    let b = parts.next()?.parse().ok()?;
+    Some((r, g, b))
+}
+
+/// Zero-Explorer fallback when `IDesktopWallpaper` COM is unavailable (e.g. Mode 2 with `rs-shell`).
+fn current_from_registry() -> Picture {
+    let solid = reg_dword(w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers"), w!("BackgroundType")) == Some(1);
+    if let Some(path) = reg_string(w!(r"Control Panel\Desktop"), w!("WallPaper")) {
+        if std::path::Path::new(&path).is_file() {
+            return Picture::File(path);
+        }
+    }
+    if !solid {
+        if let Some(a) = std::env::var_os("APPDATA") {
+            let p = std::path::Path::new(&a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
+            if p.is_file() {
+                return Picture::File(p.to_string_lossy().into_owned());
+            }
+        }
+    }
+    if let Some((r, g, b)) = reg_string(w!(r"Control Panel\Colors"), w!("Background")).and_then(|s| parse_rgb_triad(&s)) {
+        return Picture::Colour(r, g, b);
+    }
+    let c = unsafe { GetSysColor(COLOR_DESKTOP) };
+    Picture::Colour(c as u8, (c >> 8) as u8, (c >> 16) as u8)
 }
 
 /// The picture shown at a point of the desktop, or a plain colour if there is none.
@@ -52,7 +113,7 @@ pub fn current(x: i32, y: i32) -> Picture {
             Ok(Picture::Colour(c as u8, (c >> 8) as u8, (c >> 16) as u8))
         }
     };
-    read().unwrap_or(Picture::Colour(20, 22, 30))
+    read().unwrap_or_else(|_| current_from_registry())
 }
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
@@ -110,13 +171,26 @@ pub fn watch(post: Post<()>) {
     });
 }
 
-/// Change the picture of the screen at that point only.
+/// Change the picture of the screen at that point only; falls back to SystemParametersInfoW in Zero-Explorer mode.
 pub fn set(path: &str, x: i32, y: i32) -> bool {
     let change = |d: IDesktopWallpaper| match monitor(&d, x, y) {
         Some(m) => unsafe { d.SetWallpaper(&m, &HSTRING::from(path)) },
         None => unsafe { d.SetWallpaper(PCWSTR::null(), &HSTRING::from(path)) },
     };
-    desktop().and_then(change).is_ok()
+    if desktop().and_then(change).is_ok() {
+        return true;
+    }
+    // Zero-Explorer fallback: update via SPI_SETDESKWALLPAPER and clear solid/slideshow BackgroundType.
+    unsafe {
+        let mut k = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers"), None, KEY_SET_VALUE, &mut k).is_ok() {
+            let zero = 0u32.to_le_bytes();
+            let _ = RegSetValueExW(k, w!("BackgroundType"), None, REG_DWORD, Some(&zero));
+            let _ = RegCloseKey(k);
+        }
+        let mut wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
+        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(wide.as_mut_ptr().cast()), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE).is_ok()
+    }
 }
 
 /// Pictures to choose from: next to the current one, in Pictures\Wallpapers, and the ones that come with Windows.
@@ -144,7 +218,7 @@ pub fn choices(max: usize) -> Vec<String> {
             .collect();
         v.sort();
         for p in v {
-            if !out.contains(&p) {
+            if !out.iter().any(|e| e.eq_ignore_ascii_case(&p)) {
                 out.push(p);
             }
         }
@@ -156,6 +230,14 @@ pub fn choices(max: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_rgb_triad_reads_registry_background_colors() {
+        assert_eq!(parse_rgb_triad("20 22 30"), Some((20, 22, 30)));
+        assert_eq!(parse_rgb_triad("  0 120 215 "), Some((0, 120, 215)));
+        assert_eq!(parse_rgb_triad("256 0 0"), None);
+        assert_eq!(parse_rgb_triad("20 22"), None);
+    }
 
     #[test]
     fn a_point_belongs_to_one_screen() {

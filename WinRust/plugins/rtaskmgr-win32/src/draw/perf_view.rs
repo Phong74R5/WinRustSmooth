@@ -20,8 +20,12 @@ impl App {
                 g.vline(r.l + g.px(10.0), r.t, r.b, th.border);
             }
             let box_r = R::new(r.l + dx, r.t, r.r, r.b);
-            if sel || hov {
-                g.round(box_r.inset(g.px(2.0)), g.px(6.0), Some(if sel { th.sel } else { th.hover }), None);
+            if sel {
+                let pill = box_r.inset(g.px(2.0));
+                g.round(pill, g.px(10.0), Some(th.sel), Some(th.accent.lerp(th.border, 0.50)));
+                g.round(R::new(pill.l + g.px(3.0), pill.t + g.px(14.0), pill.l + g.px(6.0), pill.b - g.px(14.0)), g.px(2.0), Some(th.accent), None);
+            } else if hov {
+                g.round(box_r.inset(g.px(2.0)), g.px(10.0), Some(th.hover), None);
             }
             let pad = g.px(10.0).min(r.h() / 7);
             let tw = if it.indent > 0 { g.px(56.0) } else { g.px(72.0) };
@@ -76,15 +80,19 @@ impl App {
             if let Some((cap, segs)) = &it.composition {
                 let cy = pl.comp_y - sy;
                 g.text(R::new(m.l, cy, m.r, cy + g.px(18.0)), cap, Font::Small, th.dim);
-                let br = R::new(m.l, cy + g.px(22.0), m.r, cy + g.px(22.0) + g.px(28.0));
-                g.fill(br, th.bg.lerp(th.text, 0.06));
-                let mut x = br.l;
-                for (frac, color) in segs {
-                    let w = (br.w() as f32 * frac) as i32;
-                    g.fill(R::new(x, br.t, (x + w).min(br.r), br.b), *color);
-                    x += w;
-                }
-                g.frame(br, th.border);
+                let br = R::new(m.l, cy + g.px(22.0), m.r, cy + g.px(22.0) + g.px(26.0));
+                g.round(br, g.px(7.0), Some(th.panel), None);
+                g.with_clip(br.inset(2), || {
+                    let mut x = br.l + 2;
+                    for (frac, color) in segs {
+                        let w = ((br.w() - 4) as f32 * frac) as i32;
+                        if w > 0 {
+                            g.fill(R::new(x, br.t + 2, (x + w).min(br.r - 2), br.b - 2), *color);
+                            x += w;
+                        }
+                    }
+                });
+                g.round(br, g.px(7.0), None, Some(th.border));
             }
             // крупные показатели слева и перечень сведений справа
             let (mut bx, mut by) = (m.l, pl.stats_y - sy);

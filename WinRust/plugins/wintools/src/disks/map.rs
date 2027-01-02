@@ -165,7 +165,11 @@ fn row_of(d: &Disk, piece: Option<usize>) -> usize {
 fn paint(h: HWND) {
     let chosen = selected(list_h());
     let p = pal();
-    let (bold, plain) = (draw::Font::new(theme::ui_face(), 9, 600), draw::Font::new(theme::ui_face(), 9, 400));
+    let (bold, plain, small) = (
+        draw::Font::new(theme::ui_face(), 9, 600),
+        draw::Font::new(theme::ui_face(), 9, 400),
+        draw::Font::new(theme::ui_face(), 8, 400),
+    );
     draw::paint(h, |dc, all| {
         draw::fill(dc, &all, p.bg);
         DISKS.with_borrow(|disks| {
@@ -175,27 +179,56 @@ fn paint(h: HWND) {
                 }
                 let disk = &disks[d];
                 let on = chosen == Some(row_of(disk, piece));
-                let edge = if on { px(2) } else { 1 };
-                draw::fill(dc, &r, if on { p.accent } else { p.line });
-                let mut r = RECT { left: r.left + edge, top: r.top + edge, right: r.right - edge, bottom: r.bottom - edge };
-                draw::fill(dc, &r, if on { p.hover } else { draw::card() });
+                let card = RECT { left: r.left + px(2), top: r.top + px(2), right: r.right - px(2), bottom: r.bottom - px(2) };
+                let fill = if on {
+                    crate::anim::mix(draw::card(), p.accent, 0.16)
+                } else if piece.is_none() {
+                    crate::anim::mix(p.bg, p.text, 0.04)
+                } else {
+                    draw::card()
+                };
+                let border = if on { p.accent } else { p.line };
+                draw::round(dc, &card, px(16), fill, Some(border));
+                let mut inner = RECT { left: card.left + px(6), top: card.top + px(5), right: card.right - px(6), bottom: card.bottom - px(4) };
                 let free;
                 let lines = match piece.map(|i| disk.pieces[i]) {
                     None => &disk.lines,
                     Some((part, size)) => {
-                        draw::fill(dc, &RECT { bottom: r.top + px(6), ..r }, if part.is_some() { p.accent } else { p.dim });
-                        r.top += px(6);
+                        let stripe_col = match part {
+                            Some(i) => {
+                                let v = &disk.parts[i];
+                                if v.status.contains("Boot") || v.status.contains("Загрузка") {
+                                    winrust_common::style::GOOD
+                                } else if v.status.contains("EFI") || v.status.contains("Recovery") || v.status.contains("восстановления") {
+                                    winrust_common::style::WARN
+                                } else {
+                                    p.accent
+                                }
+                            }
+                            None => p.dim,
+                        };
+                        let stripe = RECT { left: card.left + px(8), top: card.top + px(5), right: card.right - px(8), bottom: card.top + px(9) };
+                        draw::round(dc, &stripe, px(4), stripe_col, None);
+                        inner.top = stripe.bottom + px(4);
                         free = match part {
-                            Some(i) => { let v = &disk.parts[i]; [v.name.clone(), format!("{} {}", size_text(size), v.fs), v.status.clone()] }
-                            None => [t!("Не распределено", "Unallocated", ar: "غير مخصص", ja: "未割り当て", pt: "Não alocado", zh: "未分配", es: "Sin asignar", de: "Nicht zugeordnet", fr: "Non alloué", tr: "Ayrılmamış", tw: "未配置", ko: "할당되지 않음", uk: "Не розподілено", pl: "Nieprzydzielone").into(), size_text(size), String::new()],
+                            Some(i) => {
+                                let v = &disk.parts[i];
+                                [v.name.clone(), format!("{} {}", size_text(size), v.fs), v.status.clone()]
+                            }
+                            None => [
+                                t!("Не распределено", "Unallocated", ar: "غير مخصص", ja: "未割り当て", pt: "Não alocado", zh: "未分配", es: "Sin asignar", de: "Nicht zugeordnet", fr: "Non alloué", tr: "Ayrılmamış", tw: "未配置", ko: "할당되지 않음", uk: "Не розподілено", pl: "Nieprzydzielone").into(),
+                                size_text(size),
+                                String::new(),
+                            ],
                         };
                         &free
                     }
                 };
                 for (i, line) in lines.iter().enumerate() {
-                    let top = r.top + px(3) + i as i32 * px(19);
-                    let at = RECT { left: r.left + px(6), top, right: r.right - px(4), bottom: top + px(19) };
-                    draw::text(dc, line, at, if i == 2 { p.dim } else { p.text }, if i == 0 { &bold } else { &plain }, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                    let top = inner.top + i as i32 * px(18);
+                    let at = RECT { left: inner.left + px(2), top, right: inner.right - px(2), bottom: top + px(18) };
+                    let f = if i == 0 { &bold } else if i == 2 { &small } else { &plain };
+                    draw::text(dc, line, at, if i == 2 { p.dim } else { p.text }, f, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
                 }
             }
         });

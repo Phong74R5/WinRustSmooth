@@ -8,7 +8,7 @@ use windows_sys::Win32::{
 
 // ---- list view (report mode) ----
 pub fn list(parent: HWND, id: usize, cols: &[(&str, i32)]) -> HWND {
-    let h = ctl(parent, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id);
+    let h = ctl(parent, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, id);
     send(h, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
     for (i, (name, width)) in cols.iter().enumerate() {
         let mut t = w(name);
@@ -96,7 +96,7 @@ pub fn notification(lp: LPARAM) -> (usize, u32) {
 
 // ---- tree view ----
 pub fn tree(parent: HWND, id: usize) -> HWND {
-    ctl(parent, "SysTreeView32", "", WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id)
+    ctl(parent, "SysTreeView32", "", WS_TABSTOP | TVS_HASBUTTONS | TVS_LINESATROOT | TVS_FULLROWSELECT | TVS_SHOWSELALWAYS, 0, id)
 }
 
 /// `children` is a known flag or I_CHILDRENCALLBACK for a lazy tree. `parent` 0 = top level.

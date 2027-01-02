@@ -45,47 +45,49 @@ impl GraphBuffers {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(&mut self, g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool, tag: Option<&str>) {
         let th = g.th;
-        g.fill(r, th.bg.lerp(if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) }, 0.12));
+        let rad = if grid { g.px(9.0) } else { g.px(6.0) };
+        let card_bg = th.panel.lerp(th.bg, if th.dark { 0.45 } else { 0.25 });
+        g.round(r, rad, Some(card_bg), None);
         if grid {
-            let (cols, rows) = (20, 10);
-            let gc = th.border.lerp(th.bg, 0.25);
+            let (cols, rows) = (12, 5);
+            let gc = th.border.lerp(card_bg, 0.45);
             for i in 1..cols {
-                g.vline(r.l + r.w() * i / cols, r.t, r.b, gc);
+                g.vline(r.l + r.w() * i / cols, r.t + g.px(4.0), r.b - g.px(4.0), gc);
             }
             for i in 1..rows {
-                g.hline(r.l, r.r, r.t + r.h() * i / rows, gc);
+                g.hline(r.l + g.px(4.0), r.r - g.px(4.0), r.t + r.h() * i / rows, gc);
             }
         }
-        g.with_clip(r.inset(1), || {
+        g.with_clip(r.inset(2), || {
             let lines = series.iter().filter(|(data, _)| data.len() >= 2).enumerate();
             for (i, &(data, color)) in lines.clone() {
-                g.polygon(self.polygon(i, r, data, ymax), th.bg.lerp(color, 0.28));
+                g.graph_area(self.polygon(i, r, data, ymax), r, color, if th.dark { 96 } else { 78 }, 12);
             }
             if let Some((data, color)) = shade.filter(|(d, _)| d.len() >= 2) {
-                g.polygon(self.polygon(series.len(), r, data, ymax), th.bg.lerp(color, 0.55));
+                g.graph_area(self.polygon(series.len(), r, data, ymax), r, color, if th.dark { 128 } else { 104 }, 24);
             }
             for (i, &(_, color)) in lines {
-                g.polyline(self.line(i), color, g.px(1.5).max(1));
+                g.polyline(self.line(i), color, g.px(1.8).max(2));
             }
         });
         let first = series.first().map_or(th.border, |s| s.1);
         if let Some(tag) = tag {
             let bar = g.px(2.0).max(2);
-            if r.w() > 4 && r.h() > bar + 2 {
-                g.fill(R::new(r.l + 1, r.t + 1, r.r - 1, r.t + 1 + bar), first);
+            if r.w() > 8 && r.h() > bar + 2 {
+                g.round(R::new(r.l + g.px(4.0), r.t + 1, r.r - g.px(4.0), r.t + 1 + bar), bar / 2, Some(first), None);
             }
             if r.w() >= g.px(32.0) && r.h() >= g.px(26.0) {
-                let pad_x = g.px(4.0);
-                let pad_y = g.px(3.0) + bar;
-                let bw = g.text_w(tag, Font::Small) + g.px(6.0);
-                let bh = g.px(14.0);
-                let badge = R::new(r.l + pad_x, r.t + pad_y, (r.l + pad_x + bw).min(r.r - g.px(2.0)), (r.t + pad_y + bh).min(r.b - g.px(2.0)));
-                let bg = th.bg.lerp(first, if th.dark { 0.22 } else { 0.14 });
-                g.fill(badge, bg);
+                let pad_x = g.px(5.0);
+                let pad_y = g.px(4.0) + bar;
+                let bw = g.text_w(tag, Font::Small) + g.px(8.0);
+                let bh = g.px(15.0);
+                let badge = R::new(r.l + pad_x, r.t + pad_y, (r.l + pad_x + bw).min(r.r - g.px(3.0)), (r.t + pad_y + bh).min(r.b - g.px(3.0)));
+                let bg = th.bg.lerp(first, if th.dark { 0.26 } else { 0.16 });
+                g.round(badge, g.px(4.0), Some(bg), None);
                 g.text_center(badge, tag, Font::Small, first.readable_on(bg, th.text));
             }
         }
-        g.frame(r, th.bg.lerp(first, 0.75));
+        g.round(r, rad, None, Some(th.border.lerp(first, if grid { 0.40 } else { 0.32 })));
     }
 }
 

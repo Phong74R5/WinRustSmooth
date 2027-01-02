@@ -144,10 +144,11 @@ pub(super) fn set_mode(h: HWND, mode: Mode) {
 
 pub(super) fn layout(h: HWND) {
     let (cx, cy) = client(h);
-    let gap = px(4);
+    let gap = px(6);
+    let pad = px(10);
     let mode = MODE.get();
-    place(item(FIELD), gap, gap, cx - 2 * gap, px(52));
-    let mut top = px(60);
+    place(item(FIELD), pad, pad, cx - 2 * pad, px(54));
+    let mut top = px(72);
     if mode == Mode::Converter {
         place(item(CAT), gap, top, cx - 2 * gap, px(200));
         place(item(FROM), gap, top + px(34), cx / 2 - 2 * gap, px(240));

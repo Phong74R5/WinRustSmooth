@@ -10,7 +10,7 @@ impl App {
         for h in d.hints() {
             let th_h = g.wrap_h(&h, Font::Ui, w - g.px(32.0)) + g.px(24.0);
             let r = R::new(lay.body.l + g.px(24.0), y, lay.body.l + g.px(24.0) + w, y + th_h);
-            g.round(r, g.px(6.0), Some(th.panel), Some(th.border));
+            g.round(r, g.px(11.0), Some(th.panel), Some(th.border));
             g.text_wrapped(R::new(r.l + g.px(16.0), r.t + g.px(12.0), r.r - g.px(16.0), r.b - g.px(12.0)), &h, Font::Ui, th.text);
             y += th_h + g.px(10.0);
         }
@@ -22,7 +22,7 @@ impl App {
         let th = g.th;
         g.clip(lay.body);
         for (r, id) in &lay.setting_cards {
-            g.round(*r, g.px(6.0), Some(th.panel), Some(th.border));
+            g.round(*r, g.px(11.0), Some(th.panel), Some(th.border));
             let (title, mut desc) = setting_text(*id);
             let fixed = *id == SettingId::Theme && crate::ui::theme_fixed();
             if fixed { desc = crate::ui::theme_fixed_note().into(); }
@@ -68,11 +68,11 @@ impl App {
         let p = lay.run_panel;
         // затемняем рабочую область: окно читается как модальное
         g.fill(lay.body, th.bg.lerp(Rgb(0, 0, 0), if th.dark { 0.45 } else { 0.10 }));
-        g.round(p, g.px(8.0), Some(th.panel), Some(th.dim.lerp(th.bg, 0.25)));
+        g.round(p, g.px(13.0), Some(th.panel), Some(th.border.lerp(th.text, 0.18)));
         g.text(R::new(p.l + g.px(24.0), p.t + g.px(16.0), p.r - g.px(24.0), p.t + g.px(42.0)), t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання", pl: "Uruchom nowe zadanie"), Font::Semibold, th.text);
-        g.text_right(lay.run_label, t!("Открыть:", "Open:", ar: "فتح:", ja: "開く:", pt: "Abrir:", zh: "打开:", es: "Abrir:", tw: "開啟：", uk: "Відкрити:", fr: "Ouvrir :", de: "Öffnen:", tr: "Aç:", pl: "Otwórz:"), Font::Ui, th.text);
+        g.text_right(lay.run_label, t!("Открыть:", "Open:", ar: "فتح:", ja: "開く:", pt: "Abrir:", zh: "打开:", es: "Abrir:", tw: "開啟：", uk: "Відкрити:", fr: "Ouvrir :", de: "Öffnen:", tr: "Aç:", pl: "Otwórz:"), Font::Ui, th.text);
         // рамка поля ввода: сам контрол лежит поверх неё (place_run_input)
-        g.round(lay.run_input, g.px(5.0), Some(th.bg), Some(th.border));
+        g.round(lay.run_input, g.px(8.0), Some(th.bg), Some(th.border.lerp(th.accent, 0.35)));
         let hint = R::new(lay.run_input.l, lay.run_input.b + g.px(6.0), p.r - g.px(24.0), lay.run_input.b + g.px(28.0));
         g.text(hint, t!("Имя программы, папки, документа или веб-адреса", "A program, folder, document or web address", ar: "برنامج أو مجلد أو مستند أو عنوان ويب", ja: "プログラム、フォルダー、ドキュメント、または Web アドレス", pt: "Um programa, pasta, documento ou endereço web", zh: "程序、文件夹、文档或网址", es: "Un programa, carpeta, documento o dirección web", tw: "程式、資料夾、檔案或網址", uk: "Ім'я програми, теки, документа або вебадреси", fr: "Un programme, un dossier, un document ou une adresse web", de: "Ein Programm, Ordner, Dokument oder eine Webadresse", tr: "Program, klasör, belge veya web adresi", pl: "Program, folder, dokument lub adres internetowy"), Font::Small, th.dim);
         let buttons = [
@@ -83,10 +83,10 @@ impl App {
         for (r, label, hit, primary) in buttons {
             let hov = ui.hit == hit;
             if primary {
-                g.round(r, g.px(5.0), Some(th.accent.lerp(if th.dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) }, if hov { 0.18 } else { 0.0 })), None);
+                g.round(r, g.px(8.0), Some(th.accent.lerp(if th.dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) }, if hov { 0.18 } else { 0.0 })), None);
                 g.text_center(r, label, Font::Ui, if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) });
             } else {
-                g.round(r, g.px(5.0), Some(if hov { th.hover } else { th.panel }), Some(th.border));
+                g.round(r, g.px(8.0), Some(if hov { th.hover } else { th.bg }), Some(th.border));
                 g.text_center(r, label, Font::Ui, th.text);
             }
         }
@@ -106,13 +106,13 @@ impl App {
                 y = my - h - g.px(8.0);
             }
             let r = R::new(x, y, x + w, y + h);
-            g.round(r, g.px(6.0), Some(th.panel), Some(th.dim.lerp(th.bg, 0.4)));
+            g.round(r, g.px(10.0), Some(th.panel), Some(th.border.lerp(th.text, 0.18)));
             g.text_wrapped(R::new(r.l + g.px(12.0), r.t + g.px(8.0), r.r - g.px(12.0), r.b - g.px(8.0)), text, Font::Small, th.text);
         }
         if let Some((msg, _)) = &ui.toast {
-            let tw = g.text_w(msg, Font::Ui).min(client.w() - g.px(160.0)) + g.px(40.0);
+            let tw = g.text_w(msg, Font::Ui).min(client.w() - g.px(160.0)) + g.px(44.0);
             let r = R::new(client.l + (client.w() - tw) / 2 + g.px(20.0), client.b - g.px(60.0), client.l + (client.w() + tw) / 2 + g.px(20.0), client.b - g.px(20.0));
-            g.round(r, g.px(6.0), Some(th.panel), Some(th.dim.lerp(th.bg, 0.5)));
+            g.round(r, g.px(16.0), Some(th.panel), Some(th.border.lerp(th.accent, 0.35)));
             g.text_center(r.inset(g.px(8.0)), msg, Font::Ui, th.text);
         }
     }

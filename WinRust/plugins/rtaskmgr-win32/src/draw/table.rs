@@ -20,25 +20,26 @@ impl App {
             return;
         }
         g.fill(lay.nav, th.nav);
-        g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
+        g.vline(lay.nav.r - 1, lay.nav.t, lay.nav.b, th.border);
         if ui.hit == Hit::NavToggle {
-            g.round(lay.nav_toggle.inset(g.px(2.0)), g.px(4.0), Some(th.hover), None);
-            g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
+            g.round(lay.nav_toggle.inset(g.px(4.0)), g.px(8.0), Some(th.hover), None);
         }
+        g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
         for (i, r) in lay.nav_items.iter().enumerate() {
             let (page, icon, label) = NAV[i];
             let sel = page == ui.page;
             let hov = ui.hit == Hit::Nav(i);
-            if sel || hov {
-                g.round(r.inset(g.px(3.0)), g.px(5.0), Some(if sel { th.sel } else { th.hover }), None);
-            }
+            let pill = R::new(r.l + g.px(5.0), r.t + g.px(3.0), r.r - g.px(6.0), r.b - g.px(3.0));
             if sel {
-                g.round(R::new(r.l + g.px(3.0), r.t + r.h() / 2 - g.px(8.0), r.l + g.px(6.0), r.t + r.h() / 2 + g.px(8.0)), g.px(2.0), Some(th.accent), None);
+                g.round(pill, g.px(9.0), Some(th.sel), Some(th.accent.lerp(th.border, 0.55)));
+                g.round(R::new(pill.l + g.px(3.0), pill.t + pill.h() / 2 - g.px(8.0), pill.l + g.px(6.0), pill.t + pill.h() / 2 + g.px(8.0)), g.px(2.0), Some(th.accent), None);
+            } else if hov {
+                g.round(pill, g.px(9.0), Some(th.hover), None);
             }
             let ir = R::new(r.l, r.t, r.l + g.px(NAV_W), r.b);
-            g.glyph(ir, icon, if sel { th.accent } else { th.text }, false);
+            g.glyph(ir, icon, if sel { th.accent } else { th.dim.lerp(th.text, if hov { 0.85 } else { 0.45 }) }, false);
             if ui.nav_open {
-                g.text(R::new(r.l + g.px(NAV_W), r.t, r.r - g.px(8.0), r.b), label, Font::Ui, th.text);
+                g.text(R::new(r.l + g.px(NAV_W), r.t, r.r - g.px(10.0), r.b), label, if sel { Font::Semibold } else { Font::Ui }, if sel { th.text } else { th.dim.lerp(th.text, 0.6) });
             }
         }
     }
@@ -49,22 +50,42 @@ impl App {
         if !g.shown(lay.band) {
             return;
         }
-        g.fill(lay.band, th.bg);
+        g.fill(lay.band, th.nav);
         g.text(lay.title, page_title(ui.page), Font::Title, th.text);
         if ui.page_has_search() {
-            g.round(lay.search, g.px(5.0), Some(th.panel), Some(th.border));
-            g.hline(lay.search.l + g.px(5.0), lay.search.r - g.px(5.0), lay.search.b - 1, th.accent.lerp(th.panel, 0.4));
+            g.round(lay.search, g.px(9.0), Some(th.panel), Some(th.border.lerp(th.accent, 0.22)));
             g.glyph(R::new(lay.search.r - g.px(32.0), lay.search.t, lay.search.r - g.px(4.0), lay.search.b), '\u{E721}', th.dim, true);
         }
         for (r, btn, label, glyph) in &lay.buttons {
             let enabled = self.btn_enabled(ui, d, *btn);
             let hov = enabled && ui.hit == Hit::Button(*btn);
-            if hov {
-                g.round(*r, g.px(5.0), Some(th.hover), None);
+            let is_danger = enabled && *btn == Btn::EndTask;
+            let fill = if hov {
+                if is_danger { th.bad.lerp(th.nav, 0.78) } else { th.hover }
+            } else if enabled {
+                th.panel.lerp(th.nav, 0.45)
+            } else {
+                th.nav
+            };
+            let border = if hov {
+                Some(if is_danger { th.bad.lerp(th.border, 0.35) } else { th.border.lerp(th.accent, 0.40) })
+            } else if enabled {
+                Some(th.border)
+            } else {
+                None
+            };
+            if enabled || hov {
+                g.round(*r, g.px(8.0), Some(fill), border);
             }
-            let c = if enabled { th.text } else { th.dim.lerp(th.bg, 0.35) };
+            let c = if !enabled {
+                th.dim.lerp(th.nav, 0.40)
+            } else if is_danger && hov {
+                th.bad
+            } else {
+                th.text
+            };
             let gr = R::new(r.l + g.px(8.0), r.t, r.l + g.px(30.0), r.b);
-            g.glyph(gr, *glyph, if enabled && *btn == Btn::Efficiency { Rgb(48, 209, 88) } else { c }, true);
+            g.glyph(gr, *glyph, if enabled && *btn == Btn::Efficiency { Rgb(48, 209, 88) } else if is_danger { th.bad } else { c }, true);
             if r.w() > g.px(ICON_BTN_W) {
                 g.text(R::new(r.l + g.px(32.0), r.t, r.r - g.px(8.0), r.b), label, Font::Ui, c);
             }
@@ -166,7 +187,11 @@ impl App {
             let base = if selected { th.sel } else if hovered { th.hover } else { th.bg };
             if pass == 0 {
                 g.fill(R::new(area.l, y, xs[lay.cols.len()].min(area.r), y + row_h), base);
+                g.hline(area.l, xs[lay.cols.len()].min(area.r), y + row_h - 1, th.border.lerp(th.bg, 0.65));
                 continue;
+            }
+            if pass == 2 && selected {
+                g.round(R::new(area.l + g.px(3.0), y + g.px(5.0), area.l + g.px(6.0), y + row_h - g.px(5.0)), g.px(2.0), Some(th.accent), None);
             }
             for (i, &ci) in lay.cols.iter().enumerate().filter(|x| (x.0 == 0) == (pass == 2)) {
                 let c = &cols[ci];
