@@ -5,11 +5,13 @@
 //! Kedmanee, and Hindi Devanagari, with 40-language UI localization synced with WinRustSmooth.
 
 mod config;
+mod conflict;
 mod engine;
 mod i18n;
 mod world;
 
 use config::{Config, InputMethod, ToggleHotkey};
+use conflict::{ConflictGuard, LayoutGuard};
 use engine::{Edit, Engine};
 use world::WorldEngine;
 use std::cell::RefCell;
@@ -75,6 +77,7 @@ struct AppState {
     icon_en: HICON,
     last_fg: HWND,
     last_fg_browser: bool,
+    conflict: ConflictGuard,
     taskbar_msg: u32,
     style_msg: u32,
     reload_msg: u32,
@@ -440,6 +443,24 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
             return;
         }
 
+        // Yield cleanly if a third-party hook IME (UniKey/EVKey/OpenKey) is running alongside us.
+        let (competing, conflict_changed) = st.conflict.check_competing();
+        let has_competing = competing.is_some();
+        if conflict_changed {
+            update_tray(st, NIM_MODIFY);
+        }
+        if has_competing {
+            st.reset_engines();
+            return;
+        }
+
+        // Prevent double-transformation with Windows' built-in Vietnamese Telex/VNI or CJK IMEs:
+        // auto-switch the foreground window back to English (US) when installed, or yield cleanly.
+        if conflict::guard_windows_layout(fg) != LayoutGuard::Clear {
+            st.reset_engines();
+            return;
+        }
+
         if vk == VK_BACK as u32 {
             if st.cfg.method.is_vietnamese() {
                 st.engine.backspace();
@@ -503,6 +524,11 @@ fn notify_state(st: &AppState) {
 fn toggle_enabled(st: &mut AppState) {
     st.cfg.enabled = !st.cfg.enabled;
     st.reset_engines();
+    st.conflict.refresh_now();
+    if st.cfg.enabled {
+        let fg = unsafe { GetForegroundWindow() };
+        let _ = conflict::guard_windows_layout(fg);
+    }
     st.cfg.save();
     update_tray(st, NIM_MODIFY);
     notify_state(st);
@@ -613,7 +639,12 @@ fn update_tray(st: &AppState, msg: u32) {
     nid.uID = TRAY_ID;
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAY;
-    nid.hIcon = if st.cfg.enabled { st.icon_active } else { st.icon_en };
+    let competing = st.conflict.competing_name();
+    nid.hIcon = if st.cfg.enabled && competing.is_none() {
+        st.icon_active
+    } else {
+        st.icon_en
+    };
     let hk = match st.cfg.hotkey {
         ToggleHotkey::CtrlShift => "Ctrl+Shift",
         ToggleHotkey::AltZ => "Alt+Z",
@@ -626,12 +657,16 @@ fn update_tray(st: &AppState, msg: u32) {
     } else {
         st.cfg.method.short_name()
     };
-    let tip = format!(
-        "WinRust UniKey: {} ({} | {})",
-        mode_label,
-        st.cfg.method.short_name(),
-        hk
-    );
+    let tip = if let Some(other) = competing {
+        format!("WinRust UniKey: Paused ({other} active)")
+    } else {
+        format!(
+            "WinRust UniKey: {} ({} | {})",
+            mode_label,
+            st.cfg.method.short_name(),
+            hk
+        )
+    };
     for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
         *dst = src;
     }
@@ -838,6 +873,11 @@ unsafe extern "system" fn wnd_proc(
                 if let Some(st) = guard.as_mut() {
                     st.cfg = Config::load();
                     st.reset_engines();
+                    st.conflict.refresh_now();
+                    if st.cfg.enabled {
+                        let fg = unsafe { GetForegroundWindow() };
+                        let _ = conflict::guard_windows_layout(fg);
+                    }
                     st.sync_active_icon();
                     update_tray(st, NIM_MODIFY);
                 }
@@ -931,6 +971,7 @@ fn main() {
             icon_en,
             last_fg: null_mut(),
             last_fg_browser: false,
+            conflict: ConflictGuard::new(),
             taskbar_msg,
             style_msg,
             reload_msg,
