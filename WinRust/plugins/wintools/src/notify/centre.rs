@@ -33,11 +33,15 @@ pub(super) fn controls(h: HWND) -> (RECT, RECT, RECT) {
 pub(super) fn paint_centre(h: HWND, dc: HDC, r: RECT) {
     let p = pal();
     let (area, pill, clear) = controls(h);
+    let face = crate::theme::ui_face();
     draw::fill(dc, &r, p.bg);
-    let title = Font::new("Segoe UI", 18, 600);
-    let ui = Font::new("Segoe UI", 10, 400);
-    draw::text(dc, t!("Уведомления", "Notifications", ar: "الإشعارات", zh: "通知", tw: "通知", uk: "Сповіщення", es: "Notificaciones", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler", pl: "Powiadomienia"), RECT { left: px(24), top: px(14), right: r.right - px(24), bottom: px(62) }, p.text, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    draw::text(dc, t!("Не беспокоить", "Do not disturb", ar: "عدم الإزعاج", zh: "勿扰", tw: "勿擾模式", uk: "Не турбувати", es: "No molestar", fr: "Ne pas déranger", de: "Nicht stören", tr: "Rahatsız etmeyin", pl: "Nie przeszkadzać"), RECT { left: px(24), right: pill.left - px(10), ..area }, p.text, &ui, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    // Elevated header surface matching WinRustSmooth cards
+    draw::fill(dc, &RECT { bottom: px(HEAD) - 1, ..r }, draw::card());
+    draw::fill(dc, &RECT { top: px(HEAD) - 1, bottom: px(HEAD), ..r }, p.line);
+    let title = Font::new(face, 18, 600);
+    let ui = Font::new(face, 10, 400);
+    draw::text(dc, t!("Уведомления", "Notifications", vi: "Thông báo", ar: "الإشعارات", zh: "通知", tw: "通知", uk: "Сповіщення", es: "Notificaciones", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler", pl: "Powiadomienia"), RECT { left: px(24), top: px(14), right: r.right - px(24), bottom: px(62) }, p.text, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    draw::text(dc, t!("Не беспокоить", "Do not disturb", vi: "Không làm phiền", ar: "عدم الإزعاج", zh: "勿扰", tw: "勿擾模式", uk: "Не турбувати", es: "No molestar", fr: "Ne pas déranger", de: "Nicht stören", tr: "Rahatsız etmeyin", pl: "Nie przeszkadzać"), RECT { left: px(24), right: pill.left - px(10), ..area }, p.text, &ui, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     let k = KNOB.get();
     let mix = anim::mix;
     let tall = pill.bottom - pill.top;
@@ -46,15 +50,15 @@ pub(super) fn paint_centre(h: HWND, dc: HDC, r: RECT) {
     let kx = pill.left + px(4) + (((pill.right - pill.left) - px(8) - d) as f32 * k) as i32;
     let ky = (pill.top + pill.bottom - d) / 2;
     draw::round(dc, &RECT { left: kx, top: ky, right: kx + d, bottom: ky + d }, d, mix(p.dim, draw::on(p.accent), k), None);
-    if HOT.get() == 2 {
-        draw::round(dc, &clear, px(12), p.hover, None);
-    }
-    draw::text(dc, t!("Очистить всё", "Clear all", ar: "مسح الكل", zh: "全部清除", tw: "全部清除", uk: "Очистити все", es: "Borrar todo", fr: "Tout effacer", de: "Alle löschen", tr: "Tümünü temizle", pl: "Wyczyść wszystko"), clear, p.text, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    let clear_bg = if HOT.get() == 2 { p.hover } else { p.bg };
+    let clear_bd = if HOT.get() == 2 { mix(p.line, p.accent, 0.5) } else { p.line };
+    draw::round(dc, &clear, px(12), clear_bg, Some(clear_bd));
+    draw::text(dc, t!("Очистить всё", "Clear all", vi: "Xóa tất cả", ar: "مسح الكل", zh: "全部清除", tw: "全部清除", uk: "Очистити все", es: "Borrar todo", fr: "Tout effacer", de: "Alle löschen", tr: "Tümünü temizle", pl: "Wyczyść wszystko"), clear, p.text, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     if ENTRIES.with_borrow(Vec::is_empty) {
         let mid = (px(HEAD) + r.bottom) / 2;
         draw::glyph(dc, "\u{EA8F}", RECT { top: mid - px(90), bottom: mid - px(20), ..r }, mix(p.dim, p.bg, 0.3), 32);
-        draw::text(dc, t!("Уведомлений нет", "No notifications", ar: "لا توجد إشعارات", zh: "没有通知", tw: "沒有通知", uk: "Сповіщень немає", es: "Sin notificaciones", fr: "Aucune notification", de: "Keine Benachrichtigungen", tr: "Bildirim yok", pl: "Brak powiadomień"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &Font::new("Segoe UI", 13, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        let sub = t!("Здесь появятся уведомления WinRust", "WinRust notifications will appear here", ar: "ستظهر إشعارات WinRust هنا", zh: "WinRust 的通知将显示在此处", tw: "WinRust 通知將會顯示在這裡", uk: "Тут з'являться сповіщення WinRust", es: "Las notificaciones de WinRust aparecerán aquí", fr: "Les notifications de WinRust s’afficheront ici", de: "WinRust-Benachrichtigungen erscheinen hier", tr: "WinRust bildirimleri burada görünecek", pl: "Tu pojawią się powiadomienia WinRust");
+        draw::text(dc, t!("Уведомлений нет", "No notifications", vi: "Không có thông báo", ar: "لا توجد إشعارات", zh: "没有通知", tw: "沒有通知", uk: "Сповіщень немає", es: "Sin notificaciones", fr: "Aucune notification", de: "Keine Benachrichtigungen", tr: "Bildirim yok", pl: "Brak powiadomień"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &Font::new(face, 13, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        let sub = t!("Здесь появятся уведомления WinRust", "WinRustSmooth notifications will appear here", vi: "Thông báo của WinRustSmooth sẽ hiển thị tại đây", ar: "ستظهر إشعارات WinRust هنا", zh: "WinRust 的通知将显示在此处", tw: "WinRust 通知將會顯示在這裡", uk: "Тут з'являться сповіщення WinRust", es: "Las notificaciones de WinRust aparecerán aquí", fr: "Les notifications de WinRust s’afficheront ici", de: "WinRust-Benachrichtigungen erscheinen hier", tr: "WinRust bildirimleri burada görünecek", pl: "Tu pojawią się powiadomienia WinRust");
         draw::text(dc, sub, RECT { top: mid + px(20), bottom: mid + px(44), ..r }, p.dim, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 }

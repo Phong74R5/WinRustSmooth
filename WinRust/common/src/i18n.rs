@@ -25,6 +25,7 @@ pub enum Lang {
     /// full RTL mirroring is a separate change.
     Ar,
     Pl,
+    Vi,
 }
 
 impl Lang {
@@ -46,6 +47,7 @@ impl Lang {
             Lang::Uk => "Українська",
             Lang::Ar => "العربية",
             Lang::Pl => "Polski",
+            Lang::Vi => "Tiếng Việt",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -65,13 +67,22 @@ impl Lang {
             Lang::Ko => Lang::Uk,
             Lang::Uk => Lang::Ar,
             Lang::Ar => Lang::Pl,
-            Lang::Pl => Lang::En,
+            Lang::Pl => Lang::Vi,
+            Lang::Vi => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "vi"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
+    /// Smooth's locale code for `config.toml` (`[general] language = "..."`).
+    pub fn smooth_code(self) -> &'static str {
+        match self {
+            Lang::Zh => "zh-cn",
+            Lang::ZhTw => "zh-tw",
+            _ => self.code(),
+        }
+    }
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `vi`; `zh-CN`, `zh_CN`, `ar-SA`, and `vi-VN` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
@@ -91,6 +102,7 @@ impl Lang {
             Some("uk") => Lang::Uk,
             Some("ar") => Lang::Ar,
             Some("pl") => Lang::Pl,
+            Some("vi") => Lang::Vi,
             _ => Lang::En,
         }
     }
@@ -107,6 +119,39 @@ pub(crate) fn file() -> Option<PathBuf> {
         }
     }
     Some(PathBuf::from(launch::program_data_dir()).join("WinRust").join("lang.txt"))
+}
+
+/// Per-user language preference (%APPDATA%\WinRust\lang.txt), always writable without admin rights.
+/// Ignored when `WINRUST_TEST_ROOT` isolates debug/test runs.
+fn user_file() -> Option<PathBuf> {
+    if cfg!(debug_assertions) && std::env::var_os("WINRUST_TEST_ROOT").is_some() {
+        return None;
+    }
+    let root = PathBuf::from(std::env::var_os("APPDATA")?);
+    root.is_absolute().then(|| root.join("WinRust").join("lang.txt"))
+}
+
+fn read_pref() -> Option<String> {
+    if let Some(f) = user_file() {
+        if let Ok(s) = std::fs::read_to_string(f) {
+            let trimmed = s.strip_prefix('\u{feff}').unwrap_or(&s).trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| {
+        let trimmed = s.strip_prefix('\u{feff}').unwrap_or(&s).trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+/// True when no explicit UI language is pinned (follows the Windows display language).
+pub fn is_auto_lang() -> bool {
+    match read_pref() {
+        None => true,
+        Some(s) => s.eq_ignore_ascii_case("auto"),
+    }
 }
 
 /// The current language at run time. In code that has unit tests use `lang!()` instead: it is always Russian under `cargo test`.
@@ -130,8 +175,12 @@ pub fn lang() -> Lang {
         12 => Lang::Uk,
         13 => Lang::Ar,
         14 => Lang::Pl,
+        15 => Lang::Vi,
         _ => {
-            let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
+            let l = match read_pref() {
+                Some(s) if !s.eq_ignore_ascii_case("auto") => Lang::parse(&s),
+                _ => system_lang(),
+            };
             LANG.store(l as u8, Relaxed);
             LANG_AT.store(now_ms(), Relaxed);
             l
@@ -162,6 +211,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x22 => Lang::Uk,
         0x01 => Lang::Ar,
         0x15 => Lang::Pl,
+        0x2A => Lang::Vi,
         _ => Lang::En,
     }
 }
@@ -175,19 +225,116 @@ pub fn reload_lang() {
     LANG.store(u8::MAX, Relaxed);
 }
 
-/// Switches this process, writes the choice and tells every WinRust window to repaint in it.
-/// False: the file could not be written (an unelevated installer, a user without rights on %ProgramData%), so the
-/// other programs keep their language; the caller can say so instead of promising a restart that changes nothing.
+fn write_lang_value(val: &str) -> bool {
+    let mut ok = false;
+    if let Some(f) = user_file() {
+        if let Some(parent) = f.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if style::write_atomic_bytes(&f, val.as_bytes()).is_ok() {
+            ok = true;
+        }
+    }
+    if let Some(f) = file() {
+        if let Some(parent) = f.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if std::fs::write(&f, val).is_ok() {
+            ok = true;
+        }
+    }
+    ok
+}
+
+fn smooth_config_path() -> Option<PathBuf> {
+    if cfg!(debug_assertions) && std::env::var_os("WINRUST_TEST_ROOT").is_some() {
+        return None;
+    }
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    let path = root.join("Smooth").join("config.toml");
+    (root.is_absolute() && path.is_file()).then_some(path)
+}
+
+/// Updates `[general] language = "..."` in a Smooth `config.toml` document while preserving all other keys & comments.
+pub(crate) fn patch_smooth_toml_key(toml: &str, section: &str, key: &str, quoted_value: &str) -> String {
+    let eol = if toml.contains("\r\n") { "\r\n" } else { "\n" };
+    let header = format!("[{section}]");
+    let new_line = format!("{key} = {quoted_value}");
+    let mut out: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut found_section = false;
+    let mut replaced = false;
+
+    for raw in toml.lines() {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_section && !replaced {
+                out.push(new_line.clone());
+                replaced = true;
+            }
+            in_section = trimmed.eq_ignore_ascii_case(&header);
+            if in_section {
+                found_section = true;
+            }
+            out.push(raw.to_string());
+            continue;
+        }
+        if in_section && !replaced {
+            if let Some((k, _)) = trimmed.split_once('=') {
+                if k.trim() == key {
+                    out.push(new_line.clone());
+                    replaced = true;
+                    continue;
+                }
+            }
+        }
+        out.push(raw.to_string());
+    }
+    if in_section && !replaced {
+        out.push(new_line.clone());
+    }
+    if !found_section {
+        if !out.is_empty() && !out.last().is_some_and(|l| l.is_empty()) {
+            out.push(String::new());
+        }
+        out.push(header);
+        out.push(new_line);
+    }
+    let mut joined = out.join(eol);
+    if toml.ends_with('\n') {
+        joined.push_str(eol);
+    }
+    joined
+}
+
+fn sync_smooth_language(code: &str) {
+    let Some(path) = smooth_config_path() else { return };
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let updated = patch_smooth_toml_key(&text, "general", "language", &format!("\"{code}\""));
+    if updated != text {
+        let _ = style::write_atomic_bytes(&path, updated.as_bytes());
+    }
+}
+
+/// Switches this process, writes the choice to user & system stores, syncs Smooth Topbar, and broadcasts a repaint.
 pub fn set_lang(l: Lang) -> bool {
     LANG.store(l as u8, Relaxed);
     LANG_AT.store(now_ms(), Relaxed);
-    let ok = match file() {
-        Some(f) => {
-            let _ = std::fs::create_dir_all(f.parent().unwrap());
-            std::fs::write(&f, l.code()).is_ok()
-        }
-        None => false,
-    };
+    let ok = write_lang_value(l.code());
+    sync_smooth_language(l.smooth_code());
+    if ok {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST, style::msg(), 0, 0) };
+    }
+    ok
+}
+
+/// Follows the Windows display language again, syncs Smooth Topbar to `"auto"`, and broadcasts a repaint.
+pub fn set_auto_lang() -> bool {
+    let l = system_lang();
+    LANG.store(l as u8, Relaxed);
+    LANG_AT.store(now_ms(), Relaxed);
+    let ok = write_lang_value("auto");
+    sync_smooth_language("auto");
     if ok {
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST, style::msg(), 0, 0) };
     }
@@ -241,6 +388,19 @@ mod tests {
         assert_eq!(lang_of_langid(0x0422), Lang::Uk); // uk-UA
         assert_eq!(lang_of_langid(0x0401), Lang::Ar); // ar-SA
         assert_eq!(lang_of_langid(0x0415), Lang::Pl); // pl-PL
+        assert_eq!(lang_of_langid(0x042A), Lang::Vi); // vi-VN
+    }
+
+    #[test]
+    fn smooth_toml_key_patch_preserves_other_sections_and_keys() {
+        let src = "[general]\nlanguage = \"auto\"\nsize = 95.0\n\n[look]\ntheme = \"auto\"\naccent = \"windows\"\n";
+        let out = patch_smooth_toml_key(src, "general", "language", "\"vi\"");
+        assert!(out.contains("language = \"vi\""));
+        assert!(out.contains("size = 95.0"));
+        assert!(out.contains("accent = \"windows\""));
+        let out2 = patch_smooth_toml_key(src, "look", "accent", "\"#D97757\"");
+        assert!(out2.contains("language = \"auto\""));
+        assert!(out2.contains("accent = \"#D97757\""));
     }
 
     #[test]

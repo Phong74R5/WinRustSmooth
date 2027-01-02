@@ -87,7 +87,8 @@ pub mod window_list;
 pub mod wintools;
 pub mod zip_temp;
 
-pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
+pub use i18n::{Lang, is_auto_lang, lang, oem_to_utf8, reload_lang, set_auto_lang, set_lang};
+pub(crate) use i18n::patch_smooth_toml_key;
 #[cfg(test)]
 use i18n::file;
 
@@ -260,6 +261,7 @@ macro_rules! __lang {
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
     (pl) => { $crate::Lang::Pl };
+    (vi) => { $crate::Lang::Vi };
 }
 
 #[cfg(test)]
@@ -288,7 +290,10 @@ mod tests {
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
         assert_eq!(Lang::Ar.next(), Lang::Pl);
-        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::Pl.next(), Lang::Vi);
+        assert_eq!(Lang::Vi.next(), Lang::En);
+        assert_eq!(Lang::parse("vi-VN"), Lang::Vi);
+        assert_eq!(Lang::parse("vi"), Lang::Vi);
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

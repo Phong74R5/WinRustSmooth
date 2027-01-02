@@ -49,7 +49,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::Detail(_)) {
+                if !first && !matches!(row, Row::Styles(_) | Row::Atmos(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::Detail(_)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -222,7 +222,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     (ink.clip, _) = (whole, RestoreDC(mem, sv));
                 }
                 Row::Walls(line, half) => walls_row(mem, a, &t, ink, r, line, *half, &mut playing),
-                Row::Styles(k) | Row::Swatches(k) => {
+                Row::Styles(k) | Row::Atmos(k) | Row::Swatches(k) => {
                     // drawn whole in each of its two rows, clipped to it
                     let top = r.top - p(ROW_H * (*k % 2) as i32);
                     let sv = SaveDC(mem);
@@ -231,6 +231,12 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
                     if matches!(row, Row::Swatches(_)) {
                         look::swatches(mem, ink, RECT { top, ..r }, &t, a.dpi);
+                    } else if matches!(row, Row::Atmos(_)) {
+                        let w = (r.right - r.left) / look::ATMOS_COLS as i32;
+                        for c in 0..look::ATMOS_COLS {
+                            let x = r.left + w * c as i32;
+                            look::atmos_card(mem, ink, RECT { left: x, top, right: x + w, bottom: top + p(ROW_H * 2) }, *k as usize / 2 * look::ATMOS_COLS + c, &t, a.dpi);
+                        }
                     } else {
                         let w = (r.right - r.left) / look::GALLERY_COLS as i32;
                         for c in 0..look::GALLERY_COLS {

@@ -7,7 +7,7 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
-pub(crate) use appearance::{Appearance, appearance_rows};
+pub(crate) use appearance::{ATMOS_COLS, Appearance, appearance_rows, atmos_card, pick_atmos, pick_atmos_accent, reset_atmos_accent};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;

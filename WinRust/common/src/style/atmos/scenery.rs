@@ -46,7 +46,16 @@ impl Art<'_> {
                 self.rect(x,y-2,1,5,light);
             }
         }
-        match n {
+        let scene_kind = match n {
+            1..=5 => n,
+            6 => 4,  // Obsidian: skyline
+            7 => 4,  // Tokyo Night: neon skyline
+            8 => 1,  // Catppuccin: moonlit forest
+            9 => 2,  // Nord: alpine peaks
+            10 => 3, // Rose Pine: desert sun
+            _ => 1,  // Emerald: forest
+        };
+        match scene_kind {
             1=>{
                 self.disk(74,13,8,light);
                 self.disk(78,10,8,0);
@@ -143,14 +152,14 @@ pub unsafe fn scene(dc:HDC,x:i32,y:i32,w:i32,h:i32) {
     let c=config();
     if !c.scenery || w<=0 || h<=0 {return;}
     let Some(t)=current() else { return; };
-    thread_local! { static ART:RefCell<Option<(u8,Bitmap)>>=const{RefCell::new(None)}; }
+    thread_local! { static ART:RefCell<Option<(u8,u32,Bitmap)>>=const{RefCell::new(None)}; }
     ART.with_borrow_mut(|cache|{
-        if cache.as_ref().is_none_or(|(n,_)|*n!=c.preset) {
+        if cache.as_ref().is_none_or(|(n,acc,_)| *n!=c.preset || *acc!=t.pal.accent) {
             let Some(mut map)=Bitmap::new(120,44) else {return;};
             Art(map.pixels()).draw(c.preset,t);
-            *cache=Some((c.preset,map));
+            *cache=Some((c.preset,t.pal.accent,map));
         }
-        if let Some((_,b))=cache { unsafe{ b.blit(dc,x,y,w,h); } }
+        if let Some((_,_,b))=cache { unsafe{ b.blit(dc,x,y,w,h); } }
     })
 }
 #[cfg(test)]

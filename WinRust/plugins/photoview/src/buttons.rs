@@ -139,25 +139,80 @@ fn hide_pointer(hwnd: HWND) {
 fn hint(i: usize) -> String {
     let (does, action, _) = BUTTONS[i];
     let text = match does {
-        KeyAction::Prev => t!("Предыдущее фото", "Previous picture", ar: "الصورة السابقة", ja: "前の画像", pt: "Foto anterior", zh: "上一张", cs: "Předchozí obrázek", es: "Imagen anterior", de: "Vorheriges Bild", fr: "Image précédente", tr: "Önceki resim", tw: "上一張相片", ko: "이전 사진", uk: "Попереднє фото", pl: "Poprzednie zdjęcie"),
-        KeyAction::Next => t!("Следующее фото", "Next picture", ar: "الصورة التالية", ja: "次の画像", pt: "Próxima foto", zh: "下一张", cs: "Další obrázek", es: "Imagen siguiente", de: "Nächstes Bild", fr: "Image suivante", tr: "Sonraki resim", tw: "下一張相片", ko: "다음 사진", uk: "Наступне фото", pl: "Następne zdjęcie"),
-        KeyAction::Print => t!("Печать", "Print", ar: "طباعة", ja: "印刷", pt: "Imprimir", zh: "打印", cs: "Tisk", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк", pl: "Drukuj"),
-        _ => t!("Повернуть по часовой", "Rotate clockwise", ar: "التدوير باتجاه عقارب الساعة", ja: "右に回転", pt: "Girar no sentido horário", zh: "顺时针旋转", cs: "Otočit po směru hodinových ručiček", es: "Girar a la derecha", de: "Im Uhrzeigersinn drehen", fr: "Faire pivoter à droite", tr: "Sağa döndür", tw: "順時針旋轉", ko: "시계 방향으로 회전", uk: "Повернути за годинниковою", pl: "Obróć w prawo"),
+        KeyAction::Prev => t!("Предыдущее фото", "Previous picture", vi: "Ảnh trước", ar: "الصورة السابقة", ja: "前の画像", pt: "Foto anterior", zh: "上一张", cs: "Předchozí obrázek", es: "Imagen anterior", de: "Vorheriges Bild", fr: "Image précédente", tr: "Önceki resim", tw: "上一張相片", ko: "이전 사진", uk: "Попереднє фото", pl: "Poprzednie zdjęcie"),
+        KeyAction::Next => t!("Следующее фото", "Next picture", vi: "Ảnh tiếp theo", ar: "الصورة التالية", ja: "次の画像", pt: "Próxima foto", zh: "下一张", cs: "Další obrázek", es: "Imagen siguiente", de: "Nächstes Bild", fr: "Image suivante", tr: "Sonraki resim", tw: "下一張相片", ko: "다음 사진", uk: "Наступне фото", pl: "Następne zdjęcie"),
+        KeyAction::Print => t!("Печать", "Print", vi: "In ảnh", ar: "طباعة", ja: "印刷", pt: "Imprimir", zh: "打印", cs: "Tisk", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк", pl: "Drukuj"),
+        _ => t!("Повернуть по часовой", "Rotate clockwise", vi: "Xoay theo chiều kim đồng hồ", ar: "التدوير باتجاه عقارب الساعة", ja: "右に回転", pt: "Girar no sentido horário", zh: "顺时针旋转", cs: "Otočit po směru hodinových ručiček", es: "Girar a la derecha", de: "Im Uhrzeigersinn drehen", fr: "Faire pivoter à droite", tr: "Sağa döndür", tw: "順時針旋轉", ko: "시계 방향으로 회전", uk: "Повернути за годинниковою", pl: "Obróć w prawo"),
     };
     let key = shortcuts::get(action);
     if key.is_none() { text.into() } else { format!("{text}  ({})", key.format()) }
 }
 
+fn ensure_gdip() {
+    static INIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let _ = INIT.get_or_init(|| unsafe {
+        let mut tok = 0usize;
+        let inp = windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() };
+        let _ = windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut tok, &inp, null_mut());
+        tok
+    });
+}
+
 fn round(dc: HDC, r: RECT, radius: i32, back: u32, border: u32) {
-    let radius = if style().square() { 0 } else { radius };
+    use windows_sys::Win32::Graphics::GdiPlus::{
+        FillModeAlternate, GpBrush, GpGraphics, GpPath, GpPen, GpSolidFill, GdipAddPathArc,
+        GdipAddPathRectangle, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath,
+        GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
+        GdipDeletePen, GdipDrawPath, GdipFillPath, GdipSetPixelOffsetMode, GdipSetSmoothingMode,
+        PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
+    };
+    ensure_gdip();
+    let rad = if style().square() { 0.0 } else { (radius as f32 * 0.5).max(0.0) };
+    let (x, y) = (r.left as f32, r.top as f32);
+    let (w, h) = ((r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
     unsafe {
-        let (pen, brush) = (CreatePen(PS_SOLID, 1, border), CreateSolidBrush(back));
-        let (op, ob) = (SelectObject(dc, pen as _), SelectObject(dc, brush as _));
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(pen as _);
-        DeleteObject(brush as _);
+        let mut g: *mut GpGraphics = null_mut();
+        if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+            let (pen, brush) = (CreatePen(PS_SOLID, 1, border), CreateSolidBrush(back));
+            let (op, ob) = (SelectObject(dc, pen as _), SelectObject(dc, brush as _));
+            RoundRect(dc, r.left, r.top, r.right, r.bottom, if style().square() { 0 } else { radius }, if style().square() { 0 } else { radius });
+            SelectObject(dc, op);
+            SelectObject(dc, ob);
+            DeleteObject(pen as _);
+            DeleteObject(brush as _);
+            return;
+        }
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        let mut path: *mut GpPath = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        if !path.is_null() {
+            let rr = rad.min(w * 0.5).min(h * 0.5);
+            if rr < 0.75 {
+                GdipAddPathRectangle(path, x, y, w, h);
+            } else {
+                let d = rr * 2.0;
+                GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+                GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+                GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+                GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+                GdipClosePathFigure(path);
+            }
+            let mut br: *mut GpSolidFill = null_mut();
+            if GdipCreateSolidFill(winrust_common::style::argb_u8(back, 255), &mut br) == 0 && !br.is_null() {
+                GdipFillPath(g, br as *mut GpBrush, path);
+                GdipDeleteBrush(br as *mut GpBrush);
+            }
+            if border != back {
+                let mut pen: *mut GpPen = null_mut();
+                if GdipCreatePen1(winrust_common::style::argb_u8(border, 220), 1.0, UnitPixel, &mut pen) == 0 && !pen.is_null() {
+                    GdipDrawPath(g, pen, path);
+                    GdipDeletePen(pen);
+                }
+            }
+            GdipDeletePath(path);
+        }
+        GdipDeleteGraphics(g);
     }
 }
 
@@ -180,7 +235,7 @@ fn panel(dc: HDC, r: RECT, radius: i32, f: impl FnOnce(HDC)) {
         let old = SelectObject(mem, bmp as _);
         BitBlt(mem, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); // stays in the round corners
         SetViewportOrgEx(mem, -r.left, -r.top, null_mut());
-        round(mem, r, radius, pal().bg, pal().line);
+        round(mem, r, radius, winrust_common::style::card(), mix(pal().line, pal().accent, 0.25));
         f(mem);
         SetViewportOrgEx(mem, 0, 0, null_mut());
         AlphaBlend(dc, r.left, r.top, w, h, mem, 0, 0, w, h, BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: OPACITY, AlphaFormat: 0 });
@@ -202,9 +257,9 @@ pub(crate) fn draw(dc: HDC, cw: i32, ch: i32) {
         for (i, r) in rects.into_iter().enumerate() {
             if on[i] && b.hot == Some(i) {
                 let back = if b.pressed == Some(i) { p.active } else { p.hover };
-                round(dc, RECT { left: r.left + px(4), top: r.top + px(4), right: r.right - px(4), bottom: r.bottom - px(4) }, px(10), back, back);
+                round(dc, RECT { left: r.left + px(4), top: r.top + px(4), right: r.right - px(4), bottom: r.bottom - px(4) }, px(14), back, mix(p.line, p.accent, 0.45));
             }
-            text(dc, BUTTONS[i].2, r, if on[i] { p.text } else { mix(p.bg, p.text, 0.3) }, icons);
+            text(dc, BUTTONS[i].2, r, if !on[i] { mix(p.bg, p.text, 0.3) } else if b.hot == Some(i) { p.accent } else { p.text }, icons);
         }
     });
     unsafe { DeleteObject(icons as _) };

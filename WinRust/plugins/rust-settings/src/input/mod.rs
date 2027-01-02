@@ -65,6 +65,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
+            Row::Atmos(k) => Some(Act::Atmos(x, *k)),
             Row::Walls(line, half) => {
                 let (l, r) = col(cw, a.dpi);
                 let c = look::column(x, l, r, live::PER_LINE)?;

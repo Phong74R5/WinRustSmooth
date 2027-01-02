@@ -67,11 +67,18 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
         KIND_TAB => {
             let s = strip();
             fill(c.hdc, &c.rc, s);
-            // the active tab runs on into the window below it
+            // the active tab runs on into the window below it with a crisp hairline rim and accent bar
             if active {
-                draw::round(c.hdc, &RECT { bottom: c.rc.bottom + radius, ..c.rc }, radius, p.bg, None);
+                draw::round(c.hdc, &RECT { bottom: c.rc.bottom + radius, ..c.rc }, radius, p.bg, Some(p.line));
+                let accent_bar = RECT {
+                    left: c.rc.left + px(12),
+                    top: c.rc.top + px(1),
+                    right: (c.rc.right - px(12)).max(c.rc.left + px(18)),
+                    bottom: c.rc.top + px(3),
+                };
+                draw::round(c.hdc, &accent_bar, px(2), p.accent, None);
             } else if level > 0.0 {
-                draw::round(c.hdc, &RECT { bottom: c.rc.bottom - px(4), ..c.rc }, radius, mix(s, p.bg, level * 0.8), None);
+                draw::round(c.hdc, &RECT { bottom: c.rc.bottom - px(4), ..c.rc }, radius, mix(s, p.bg, level * 0.8), Some(mix(s, p.line, level * 0.6)));
             }
             let ink = if active { p.text } else { mix(p.dim, p.text, level) };
             let cross = tab_cross(c.rc.right - c.rc.left, active);

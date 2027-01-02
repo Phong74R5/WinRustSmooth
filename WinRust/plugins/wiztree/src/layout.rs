@@ -60,24 +60,36 @@ pub(crate) fn page(t: &Tree, dir: u32, offset: usize) -> Page {
 }
 
 pub(crate) fn other(count: usize) -> String {
-    let label = t!("Остальное", "Other", ar: "أخرى", ja: "その他", pt: "Outros", zh: "其他", cs: "Ostatní", es: "Otros",
+    let label = t!("Остальное", "Other", vi: "Khác", ar: "أخرى", ja: "その他", pt: "Outros", zh: "其他", cs: "Ostatní", es: "Otros",
         de: "Sonstige", fr: "Autres", tr: "Diğer", tw: "其他", ko: "기타", uk: "Інше", pl: "Pozostałe");
     format!("{label} ({count})")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ToolbarAction {
+    Up,
+    Rescan,
+    Drive(char),
 }
 
 #[derive(Default)]
 pub(crate) struct App {
     pub(crate) tree: Option<Tree>,
     pub(crate) drive: char,
+    pub(crate) drives: Vec<char>,
     pub(crate) cur: u32,
     pub(crate) offset: usize,
     pub(crate) history: Vec<(u32, usize)>,
     pub(crate) page: Option<Page>,
     pub(crate) status: String,
     pub(crate) cells: Vec<(RECT, u32)>,
+    pub(crate) toolbar_btns: Vec<(RECT, ToolbarAction)>,
     pub(crate) hot: Option<usize>,
+    pub(crate) hot_btn: Option<usize>,
     pub(crate) dpi: i32,
     pub(crate) font: isize,
+    pub(crate) bold_font: isize,
+    pub(crate) small_font: isize,
     pub(crate) scan: usize, // the newest scan: an older one that finishes later is dropped
 }
 impl App {
@@ -103,20 +115,31 @@ impl App {
         self.cells.iter().position(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
 
-    /// The heights of the path bar above the map and the hint bar below it.
-    pub(crate) fn bars(&self) -> (i32, i32) {
-        let k = self.dpi as f64 / 96.0;
-        ((44.0 * k) as i32, (30.0 * k) as i32)
+    pub(crate) fn hit_toolbar(&self, lp: LPARAM) -> Option<usize> {
+        let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
+        self.toolbar_btns.iter().position(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
 
-    /// Moves the hover to the cell under `lp`. When it changes, returns what to repaint in the client rect `rc`:
-    /// the cell it left, the cell it entered and the hint bar, not the whole map.
+    /// The heights of the toolbar above the map and the hint bar below it.
+    pub(crate) fn bars(&self) -> (i32, i32) {
+        let k = self.dpi as f64 / 96.0;
+        ((52.0 * k) as i32, (34.0 * k) as i32)
+    }
+
+    /// Moves the hover to the cell or toolbar button under `lp`. When it changes, returns what to repaint in `rc`.
     pub(crate) fn hover(&mut self, lp: LPARAM, rc: RECT) -> Vec<RECT> {
-        let n = self.hit(lp);
+        let btn = self.hit_toolbar(lp);
+        let old_btn = std::mem::replace(&mut self.hot_btn, btn);
+        let n = if btn.is_some() { None } else { self.hit(lp) };
         let old = std::mem::replace(&mut self.hot, n);
-        if old == n { return vec![]; }
-        let mut dirty: Vec<RECT> = [old, n].into_iter().flatten().filter_map(|i| self.cells.get(i)).map(|c| c.0).collect();
-        dirty.push(RECT { top: rc.bottom - self.bars().1, ..rc });
+        let mut dirty: Vec<RECT> = Vec::new();
+        if old_btn != btn {
+            dirty.push(RECT { bottom: self.bars().0, ..rc });
+        }
+        if old != n {
+            dirty.extend([old, n].into_iter().flatten().filter_map(|i| self.cells.get(i)).map(|c| c.0));
+            dirty.push(RECT { top: rc.bottom - self.bars().1, ..rc });
+        }
         dirty
     }
 }

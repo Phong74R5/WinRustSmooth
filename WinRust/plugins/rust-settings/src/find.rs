@@ -15,7 +15,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
         Row::PowerOrder => Some(topbar_opts::position_ui::power_order_title()),
-        Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::BarMenuItem(..) => None,
+        Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Atmos(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::BarMenuItem(..) => None,
     }
 }
 

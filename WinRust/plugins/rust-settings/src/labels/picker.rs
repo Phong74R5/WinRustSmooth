@@ -13,7 +13,17 @@ pub(crate) fn listed(op: Op) -> bool {
 /// The values a list offers and the index of the current one. None when there is nothing to choose.
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
-        Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
+        Op::UiLang => {
+            let mut items = Vec::with_capacity(LANGS.len() + 1);
+            items.push(super::auto_lang_label().to_string());
+            items.extend(LANGS.iter().map(|l| l.name().to_string()));
+            let cur = if !cfg!(test) && winrust_common::is_auto_lang() {
+                Some(0)
+            } else {
+                LANGS.iter().position(|l| *l == lang!()).map(|idx| idx + 1)
+            };
+            (items, cur)
+        }
         Op::Look(id) => look::choices(id),
         Op::CaelestiaMode => look::caelestia::choices(),
         Op::Appearance(setting) => return setting.choices(),
@@ -102,31 +112,45 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(t!("Не удалось изменить положение обоев.", "Could not change the wallpaper fit.", ar: "تعذّر تغيير ملاءمة الخلفية.", ja: "壁紙の調整方法を変更できませんでした。", pt: "Não foi possível alterar o ajuste do papel de parede.", zh: "无法更改壁纸契合度。", cs: "Přizpůsobení tapety se nepodařilo změnit.", es: "No se pudo cambiar el ajuste del fondo de pantalla.", de: "Die Anpassung des Hintergrundbilds konnte nicht geändert werden.", fr: "Impossible de modifier l’ajustement du fond d’écran.", tr: "Duvar kâğıdı uyumu değiştirilemedi.", tw: "無法變更桌布顯示方式。", ko: "배경 화면 맞춤 방식을 변경할 수 없습니다.", uk: "Не вдалося змінити розміщення шпалер.", pl: "Nie udało się zmienić dopasowania tapety.").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),
         (Op::UiLang, _) => {
-            if let Some(&l) = LANGS.get(i) {
-                if l != lang!() {
-                    let written = winrust_common::set_lang(l);
-                    // the titles and rows of this window are read again right away; the other programs follow the broadcast
-                    let p = pages(); // outside the borrow, as in refresh_page
-                    APP.with_borrow_mut(|a| a.pages = p);
-                    unsafe { refresh_page(hwnd) };
-                    note(if written {
-                        t!(
-                            "Язык изменён во всех программах WinRust.",
-                            "Language changed in every WinRust program.", ar: "تغيّرت اللغة في جميع برامج WinRust.",
-                            ja: "すべての WinRust プログラムの言語を変更しました。",
-                            pt: "Idioma alterado em todos os programas da WinRust.",
-                            zh: "所有 WinRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de WinRust.", de: "Die Sprache wurde in allen WinRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes WinRust.", tr: "Dil bütün WinRust programlarında değiştirildi.", tw: "所有 WinRust 程式的語言均已切換。", ko: "모든 WinRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах WinRust.", pl: "Zmieniono język we wszystkich programach WinRust."
-                        )
-                    } else {
-                        t!(
-                            "Язык переключён только в этом окне: %ProgramData%\\WinRust\\lang.txt защищён от записи. Запустите установщик от имени администратора, чтобы он применился везде.",
-                            "Only this window switched: %ProgramData%\\WinRust\\lang.txt could not be written. Run the installer as administrator to apply the language everywhere.", ar: "تبدّلت هذه النافذة فقط: تعذّرت الكتابة في %ProgramData%\\WinRust\\lang.txt. شغّل المثبّت كمسؤول لتطبيق اللغة في كل مكان.",
-                            ja: "このウィンドウだけが切り替わりました: %ProgramData%\\WinRust\\lang.txt に書き込めません。すべてに反映するにはインストーラーを管理者として実行してください。",
-                            pt: "Somente esta janela mudou: não foi possível gravar %ProgramData%\\WinRust\\lang.txt. Execute o instalador como administrador para aplicar o idioma em todos.",
-                            zh: "只有这个窗口切换了：无法写入 %ProgramData%\\WinRust\\lang.txt。请以管理员身份运行安装程序，才能让所有程序都生效。", es: "Solo cambió esta ventana: no se pudo escribir %ProgramData%\\WinRust\\lang.txt. Ejecuta el instalador como administrador para aplicar el idioma en todas.", de: "Nur dieses Fenster wurde umgestellt: %ProgramData%\\WinRust\\lang.txt konnte nicht geschrieben werden. Führen Sie das Setup als Administrator aus, um die Sprache überall zu übernehmen.", fr: "La langue n’a changé que dans cette fenêtre : impossible d’écrire %ProgramData%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout.", tr: "Yalnızca bu pencerenin dili değişti: %ProgramData%\\WinRust\\lang.txt yazılamadı. Her yerde uygulamak için kurucuyu yönetici olarak açın.", tw: "僅切換此視窗：無法寫入 %ProgramData%\\WinRust\\lang.txt。請以系統管理員身分執行安裝程式，以套用至所有程式。", ko: "이 창에만 언어가 적용되었습니다. %ProgramData%\\WinRust\\lang.txt에 쓸 수 없습니다. 모든 프로그램에 적용하려면 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Мову перемкнуто лише в цьому вікні: %ProgramData%\\WinRust\\lang.txt захищено від запису. Запустіть інсталятор від імені адміністратора, щоб вона застосувалася скрізь.", pl: "Zmieniono język tylko w tym oknie: nie udało się zapisać %ProgramData%\\WinRust\\lang.txt. Uruchom instalator jako administrator, aby zmienić język wszędzie."
-                        )
-                    }.to_string());
+            let changed = if i == 0 {
+                let was_auto = !cfg!(test) && winrust_common::is_auto_lang();
+                if !was_auto {
+                    Some(winrust_common::set_auto_lang())
+                } else {
+                    None
                 }
+            } else if let Some(&l) = LANGS.get(i - 1) {
+                let was_auto = !cfg!(test) && winrust_common::is_auto_lang();
+                if was_auto || l != lang!() {
+                    Some(winrust_common::set_lang(l))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(written) = changed {
+                // the titles and rows of this window are read again right away; the other programs & Smooth follow
+                let p = pages(); // outside the borrow, as in refresh_page
+                APP.with_borrow_mut(|a| a.pages = p);
+                unsafe { refresh_page(hwnd) };
+                note(if written {
+                    t!(
+                        "Язык изменён во всех программах WinRustSmooth.",
+                        "Language changed in all WinRust apps and Smooth.", vi: "Đã đổi ngôn ngữ cho toàn bộ ứng dụng WinRust và Smooth.", ar: "تغيّرت اللغة في جميع برامج WinRust.",
+                        ja: "すべての WinRust プログラムの言語を変更しました。",
+                        pt: "Idioma alterado em todos os programas da WinRust.",
+                        zh: "所有 WinRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de WinRust.", de: "Die Sprache wurde in allen WinRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes WinRust.", tr: "Dil bütün WinRust programlarında değiştirildi.", tw: "所有 WinRust 程式的語言均已切換。", ko: "모든 WinRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах WinRust.", pl: "Zmieniono język we wszystkich programach WinRust."
+                    )
+                } else {
+                    t!(
+                        "Язык переключён только в этом окне: не удалось сохранить lang.txt.",
+                        "Only this window switched: could not save lang.txt.", vi: "Chỉ đổi tạm ở cửa sổ này: không thể lưu tệp ngôn ngữ lang.txt.", ar: "تبدّلت هذه النافذة فقط: تعذّرت الكتابة في lang.txt.",
+                        ja: "このウィンドウだけが切り替わりました: lang.txt に書き込めません。",
+                        pt: "Somente esta janela mudou: não foi possível gravar lang.txt.",
+                        zh: "只有这个窗口切换了：无法写入 lang.txt。", es: "Solo cambió esta ventana: no se pudo escribir lang.txt.", de: "Nur dieses Fenster wurde umgestellt: lang.txt konnte nicht geschrieben werden.", fr: "La langue n’a changé que dans cette fenêtre : impossible d’écrire lang.txt.", tr: "Yalnızca bu pencerenin dili değişti: lang.txt yazılamadı.", tw: "僅切換此視窗：無法寫入 lang.txt。", ko: "이 창에만 언어가 적용되었습니다. lang.txt에 쓸 수 없습니다.", uk: "Мову перемкнуто лише в цьому вікні: не вдалося зберегти lang.txt.", pl: "Zmieniono język tylko w tym oknie: nie udało się zapisać lang.txt."
+                    )
+                }.to_string());
             }
         }
         (Op::Topology, _) => {

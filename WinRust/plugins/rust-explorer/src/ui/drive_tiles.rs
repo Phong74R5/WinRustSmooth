@@ -54,12 +54,19 @@ pub(crate) unsafe fn leave(list: HWND) {
     ImageList_Destroy(il as _);
 }
 
-/// The usage bar of a drive like Windows' "This PC": accent, red once the drive is more than 90 % full.
+/// The usage bar of a drive like Windows' "This PC": accent, warn (>75%), red once more than 90% full.
 pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u64, u64)) {
-    let (h, used) = (bar.bottom - bar.top, 1.0 - free as f32 / total as f32);
-    fill(dc, bar, mix(back, pal().text, 0.12), h);
+    let (h, used) = (bar.bottom - bar.top, 1.0 - free as f32 / total.max(1) as f32);
+    fill(dc, bar, mix(back, pal().text, 0.14), h);
     let w = ((bar.right - bar.left) as f32 * used) as i32;
-    fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, h);
+    let bar_col = if used > 0.90 {
+        winrust_common::style::BAD
+    } else if used > 0.75 {
+        winrust_common::style::WARN
+    } else {
+        pal().accent
+    };
+    fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), bar_col, h);
 }
 
 /// "56 GB free of 238 GB"
@@ -67,9 +74,9 @@ pub(crate) fn free_text((free, total): (u64, u64)) -> String {
     let gb = |b: u64| b as f64 / 1_073_741_824.0;
     // whole gigabytes would read "0 GB", or a number of four digits
     if free < 1 << 30 || !(10 << 30..1 << 40).contains(&total) {
-        tf!("{} свободно из {}", "{} free of {}", ar: "{} حرة من {}", ja: "{} 空き / {}", pt: "{} livres de {}", zh: "{} 可用，共 {}", es: "{} libres de {}", de: "{} frei von {}", fr: "{} libres sur {}", tr: "{} boş / {}", tw: "可用 {}，共 {}", uk: "{} вільно з {}", pl: "{} wolne z {}", size_text(free), size_text(total))
+        tf!("{} свободно из {}", "{} free of {}", vi: "Trống {} / {}", ar: "{} حرة من {}", ja: "{} 空き / {}", pt: "{} livres de {}", zh: "{} 可用，共 {}", es: "{} libres de {}", de: "{} frei von {}", fr: "{} libres sur {}", tr: "{} boş / {}", tw: "可用 {}，共 {}", uk: "{} вільно з {}", pl: "{} wolne z {}", size_text(free), size_text(total))
     } else {
-        tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ar: "{} GB حرة من {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", uk: "Вільно {} ГБ із {} ГБ", pl: "{} GB wolne z {} GB", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
+        tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", vi: "Trống {} GB / {} GB", ar: "{} GB حرة من {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", uk: "Вільно {} ГБ із {} ГБ", pl: "{} GB wolne z {} GB", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
     }
 }
 
@@ -105,7 +112,11 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
 
 unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
     let Some((title, kind, cap)) = drive_info(root) else { return };
-    if back != listbg() { fill(dc, card, back, sc(10)); }
+    let highlighted = back != listbg();
+    let surface = if highlighted { back } else { winrust_common::style::card() };
+    let rim = if highlighted { mix(pal().line, pal().accent, 0.55) } else { pal().line };
+    fill(dc, card, rim, sc(12));
+    fill(dc, rc(card.left + 1, card.top + 1, card.right - 1, card.bottom - 1), surface, sc(11));
     let (pad, px) = (sc(PAD), sc(t.icon));
     let text_h = sc(if cap.is_some() { TEXT_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar
     let (ix, iy, left, mut y) = if t.beside {
@@ -123,7 +134,7 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     y += sc(TITLE_H);
     if let Some(cap) = cap {
         y += sc(BAR_GAP);
-        usage_bar(dc, rc(left, y, right, y + sc(BAR_H)), back, cap);
+        usage_bar(dc, rc(left, y, right, y + sc(BAR_H)), surface, cap);
         y += sc(BAR_H + BAR_GAP);
     }
     SelectObject(dc, f_note as HFONT);

@@ -101,6 +101,9 @@ fn main() {
             return;
         }
         SetProcessDPIAware();
+        let mut gdip_token = 0usize;
+        let gdip_in = windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() };
+        let _ = windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut gdip_token, &gdip_in, null_mut());
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustDisk"));
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
@@ -115,6 +118,9 @@ fn main() {
         while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
+        }
+        if gdip_token != 0 {
+            windows_sys::Win32::Graphics::GdiPlus::GdiplusShutdown(gdip_token);
         }
     }
 }

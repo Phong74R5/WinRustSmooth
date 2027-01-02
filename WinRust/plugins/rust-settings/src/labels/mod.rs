@@ -7,8 +7,17 @@ use super::*;
 mod picker;
 pub(super) use picker::{choose, listed, open_pick, pick_geom, pick_item};
 
+pub(super) fn auto_lang_label() -> &'static str {
+    t!("Авто (язык Windows)", "Auto (Windows language)", vi: "Tự động (theo Windows)", ja: "自動 (Windows の言語)", zh: "自动（跟随 Windows）", tw: "自動（跟隨 Windows）", ko: "자동 (Windows 언어)", de: "Automatisch (Windows)", fr: "Automatique (Windows)", es: "Automático (Windows)", pt: "Automático (Windows)", uk: "Авто (мова Windows)", pl: "Automatyczny (Windows)", tr: "Otomatik (Windows)", ar: "تلقائي (لغة Windows)")
+}
+
 pub(super) fn lang_text() -> String {
-    lang!().name().to_string()
+    if !cfg!(test) && winrust_common::is_auto_lang() {
+        let auto = t!("Авто", "Auto", vi: "Tự động", ja: "自動", zh: "自动", tw: "自動", ko: "자동", de: "Auto", fr: "Auto", es: "Auto", pt: "Auto", uk: "Авто", pl: "Auto", tr: "Oto", ar: "تلقائي");
+        format!("{auto} ({})", lang!().name())
+    } else {
+        lang!().name().to_string()
+    }
 }
 
 pub(super) fn is_on(val: Option<u32>, on_when: u32, default: u32) -> bool {

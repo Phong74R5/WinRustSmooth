@@ -91,6 +91,14 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
         }
+        Cmd::AtmosAccent => {
+            look::pick_atmos_accent(hwnd);
+            refresh_page(hwnd);
+        }
+        Cmd::ResetAtmosAccent => {
+            look::reset_atmos_accent();
+            refresh_page(hwnd);
+        }
         Cmd::OpenPage(p) => {
             goto(hwnd, p);
             return;

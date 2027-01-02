@@ -49,7 +49,7 @@ pub(super) unsafe fn draw_sidebar(mem: HDC, a: &App, t: &Theme, on_accent: u32, 
         }
         text(mem, f_ico, "\u{E721}", RECT { left: sr.left + p(10), top: sr.top, right: sr.left + p(28), bottom: sr.bottom }, ico_col, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         let q_empty = a.query.is_empty();
-        let q_str = if q_empty { t!("Поиск клавиш…", "Search shortcuts…", ar: "البحث في الاختصارات…", ja: "ショートカットを検索…", pt: "Pesquisar atalhos…", zh: "搜索快捷键…", es: "Buscar atajos…", tw: "搜尋快速鍵…", uk: "Пошук клавіш…", fr: "Rechercher un raccourci…", de: "Tastenkürzel suchen…", tr: "Kısayol ara…", pl: "Szukaj skrótów…") } else { a.query.as_str() };
+        let q_str = if q_empty { t!("Поиск клавиш…", "Search shortcuts…", vi: "Tìm kiếm phím tắt…", ar: "البحث في الاختصارات…", ja: "ショートカットを検索…", pt: "Pesquisar atalhos…", zh: "搜索快捷键…", es: "Buscar atajos…", tw: "搜尋快速鍵…", uk: "Пошук клавіш…", fr: "Rechercher un raccourci…", de: "Tastenkürzel suchen…", tr: "Kısayol ara…", pl: "Szukaj skrótów…") } else { a.query.as_str() };
         let (tx_l, tx_r) = (sr.left + p(32), sr.right - p(10));
         text(mem, f_sm, q_str, RECT { left: tx_l, top: sr.top, right: tx_r, bottom: sr.bottom }, if q_empty { t.dim } else { t.fg }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         if a.search_focused && a.search_caret_on {
@@ -77,7 +77,7 @@ pub(super) unsafe fn draw_sidebar(mem: HDC, a: &App, t: &Theme, on_accent: u32, 
             }
             let (glyph, col, label, badge) = if idx == 0 {
                 let n = customized_count(&a.table, None);
-                ("\u{E765}", t.accent, t!("Все установленные", "All installed", ar: "الكل مثبّت", ja: "インストール済みすべて", pt: "Todos instalados", zh: "全部已安装", es: "Todos los instalados", tw: "全部已安裝", uk: "Усі встановлені", fr: "Tous les programmes", de: "Alle installierten", tr: "Tüm yüklü olanlar", pl: "Wszystkie zainstalowane"), n)
+                ("\u{E765}", t.accent, t!("Все установленные", "All installed", vi: "Tất cả đã cài", ar: "الكل مثبّت", ja: "インストール済みすべて", pt: "Todos instalados", zh: "全部已安装", es: "Todos los instalados", tw: "全部已安裝", uk: "Усі встановлені", fr: "Tous les programmes", de: "Alle installierten", tr: "Tüm yüklü olanlar", pl: "Wszystkie zainstalowane"), n)
             } else {
                 let tl = tools[idx - 1];
                 (tl.glyph(), tl.color(), tl.name(), customized_count(&a.table, Some(tl)))
@@ -114,7 +114,7 @@ pub(super) unsafe fn draw_sidebar(mem: HDC, a: &App, t: &Theme, on_accent: u32, 
         } else {
             text(mem, f_ico, "\u{E73E}", chk, on_accent, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
-        text(mem, f_sm, t!("Показать неустановленные", "Show uninstalled", ar: "إظهار غير المثبّتة", ja: "未インストールを表示", pt: "Mostrar não instalados", zh: "显示未安装工具", es: "Mostrar no instalados", tw: "顯示未安裝", uk: "Показати невстановлені", fr: "Afficher les non installés", de: "Nicht installierte anzeigen", tr: "Yüklü olmayanları göster", pl: "Pokaż niezainstalowane"), RECT { left: chk.right + p(8), top: sar.top, right: sar.right - p(4), bottom: sar.bottom }, t.dim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        text(mem, f_sm, t!("Показать неустановленные", "Show uninstalled", vi: "Hiện app chưa cài", ar: "إظهار غير المثبّتة", ja: "未インストールを表示", pt: "Mostrar não instalados", zh: "显示未安装工具", es: "Mostrar no instalados", tw: "顯示未安裝", uk: "Показати невстановлені", fr: "Afficher les non installés", de: "Nicht installierte anzeigen", tr: "Yüklü olmayanları göster", pl: "Pokaż niezainstalowane"), RECT { left: chk.right + p(8), top: sar.top, right: sar.right - p(4), bottom: sar.bottom }, t.dim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
 }
 
@@ -127,12 +127,12 @@ pub(super) unsafe fn draw_header(mem: HDC, a: &App, t: &Theme, items: &[Item], c
         let head_l = p(SIDE_W + 24);
         let act_count = items.iter().filter(|i| matches!(i, Item::Action(_))).count();
         let htitle = match a.nav {
-            None => t!("Горячие клавиши", "Keyboard shortcuts", ar: "اختصارات لوحة المفاتيح", ja: "キーボードショートカット", pt: "Atalhos de teclado", zh: "快捷键设置", es: "Atajos de teclado", tw: "鍵盤快速鍵", uk: "Сполучення клавіш", fr: "Raccourcis clavier", de: "Tastenkürzel", tr: "Klavye kısayolları", pl: "Skróty klawiszowe"),
+            None => t!("Горячие клавиши", "Keyboard shortcuts", vi: "Phím tắt hệ thống", ar: "اختصارات لوحة المفاتيح", ja: "キーボードショートカット", pt: "Atalhos de teclado", zh: "快捷键设置", es: "Atajos de teclado", tw: "鍵盤快速鍵", uk: "Сполучення клавіш", fr: "Raccourcis clavier", de: "Tastenkürzel", tr: "Klavye kısayolları", pl: "Skróty klawiszowe"),
             Some(tl) => tl.name(),
         };
         let rr_btn = pr(reset_scope_rect(cw_log));
         text(mem, f_title, htitle, RECT { left: head_l, top: p(10), right: rr_btn.left - p(12), bottom: p(40) }, t.fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        let sub = tf!("{} действий · кликните строку, чтобы задать клавишу", "{} shortcuts · click a row to bind a key", ja: "{} 件のショートカット · 行をクリックして設定", pt: "{} atalhos · clique em uma linha para definir", zh: "{} 项快捷键 · 点击行即可录制按键", es: "{} atajos · haz clic en una fila para asignar una tecla", tw: "{} 個快速鍵 · 按一下項目即可錄製按鍵", uk: "{} дій · натисніть рядок, щоб призначити клавішу", ar: "{} اختصارًا · انقر صفًا لتعيين مفتاح", fr: "{} raccourcis · cliquez sur une ligne pour choisir une touche", de: "{} Tastenkürzel · zum Belegen auf eine Zeile klicken", tr: "{} kısayol · tuş atamak için bir satıra tıklayın", pl: "Skróty: {} · kliknij wiersz, aby przypisać klawisz", act_count);
+        let sub = tf!("{} действий · кликните строку, чтобы задать клавишу", "{} shortcuts · click a row to bind a key", vi: "{} phím tắt · nhấp vào dòng để gán phím", ja: "{} 件のショートカット · 行をクリックして設定", pt: "{} atalhos · clique em uma linha para definir", zh: "{} 项快捷键 · 点击行即可录制按键", es: "{} atajos · haz clic en una fila para asignar una tecla", tw: "{} 個快速鍵 · 按一下項目即可錄製按鍵", uk: "{} дій · натисніть рядок, щоб призначити клавішу", ar: "{} اختصارًا · انقر صفًا لتعيين مفتاح", fr: "{} raccourcis · cliquez sur une ligne pour choisir une touche", de: "{} Tastenkürzel · zum Belegen auf eine Zeile klicken", tr: "{} kısayol · tuş atamak için bir satıra tıklayın", pl: "Skróty: {} · kliknij wiersz, aby przypisać klawisz", act_count);
         text(mem, f_sm, &sub, RECT { left: head_l, top: p(40), right: rr_btn.left - p(12), bottom: p(58) }, t.dim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         let rfill = if a.armed_reset { t.bad } else if a.hover == Some(Hit::ResetScope) { t.hover } else { t.card };
@@ -234,14 +234,18 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
                             left_end = pill.left - p(12);
                         } else {
                             let parts = cur.parts();
-                            let border = if conflict.is_some() { t.warn } else if cur != act.default() { t.accent } else { t.sep };
+                            let customized = cur != act.default();
+                            let border = if conflict.is_some() { t.warn } else if customized { t.accent } else { mix(t.sep, t.fg, 0.14) };
+                            let cap_face = if customized && conflict.is_none() { mix(t.side, t.accent, 0.12) } else { mix(t.side, t.fg, 0.04) };
                             let mut x = rx;
                             for (pi, part) in parts.iter().rev().enumerate() {
-                                let pw = text_w(mem, f_cap, part).max(p(18)) + p(14);
-                                let cap = RECT { left: x - pw, top: rr.top + p(11), right: x, bottom: rr.bottom - p(11) };
+                                let pw = text_w(mem, f_cap, part).max(p(20)) + p(16);
+                                let cap = RECT { left: x - pw, top: rr.top + p(10), right: x, bottom: rr.bottom - p(10) };
+                                // Subtle 3D keycap bottom lip + crisp border + elevated face
+                                shape(mem, RECT { top: cap.top + p(2), bottom: cap.bottom + p(1), ..cap }, mix(t.side, t.bg, 0.5), rd(9));
                                 shape(mem, cap, border, rd(8));
-                                shape(mem, RECT { left: cap.left + 1, top: cap.top + 1, right: cap.right - 1, bottom: cap.bottom - 1 }, t.side, rd(7));
-                                text(mem, f_cap, part, cap, t.fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                                shape(mem, RECT { left: cap.left + 1, top: cap.top + 1, right: cap.right - 1, bottom: cap.bottom - 2 }, cap_face, rd(7));
+                                text(mem, f_cap, part, RECT { bottom: cap.bottom - 1, ..cap }, if customized { t.accent } else { t.fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                                 x = cap.left - p(4);
                                 if pi + 1 < parts.len() {
                                     let plus_w = p(10);
@@ -274,7 +278,7 @@ pub(super) unsafe fn draw_footer(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32)
         let (fmsg, fcol) = match &a.status {
             Some((m, true)) => (m.as_str(), t.bad),
             Some((m, false)) => (m.as_str(), t.fg),
-            None => (t!("Изменения применяются сразу · ПКМ для меню · Esc сбрасывает поиск", "Changes apply immediately · Right-click for menu · Esc clears search", ja: "変更は即座に反映 · 右クリックでメニュー · Esc で検索をクリア", pt: "Alterações valem na hora · Botão direito para menu · Esc limpa a pesquisa", zh: "修改立即生效（无需重启）· 右键打开菜单 · Esc 清空搜索", es: "Los cambios se aplican al instante · Clic derecho para el menú · Esc borra la búsqueda", tw: "變更立即生效 · 按右鍵開啟選單 · 按 Esc 清除搜尋", uk: "Зміни застосовуються одразу · ПКМ для меню · Esc скидає пошук", ar: "تُطبّق التغييرات فورًا · انقر بزر الفأرة الأيمن للقائمة · Esc يمسح البحث", fr: "Les changements sont immédiats · Clic droit : menu · Échap : effacer la recherche", de: "Änderungen gelten sofort · Rechtsklick: Menü · Esc leert die Suche", tr: "Değişiklikler hemen geçerli olur · Menü için sağ tıklayın · Esc aramayı temizler", pl: "Zmiany działają od razu · Prawy przycisk otwiera menu · Esc czyści wyszukiwanie"), t.dim),
+            None => (t!("Изменения применяются сразу · ПКМ для меню · Esc сбрасывает поиск", "Changes apply immediately · Right-click for menu · Esc clears search", vi: "Thay đổi áp dụng ngay · Chuột phải để mở menu · Esc để xóa tìm kiếm", ja: "変更は即座に反映 · 右クリックでメニュー · Esc で検索をクリア", pt: "Alterações valem na hora · Botão direito para menu · Esc limpa a pesquisa", zh: "修改立即生效（无需重启）· 右键打开菜单 · Esc 清空搜索", es: "Los cambios se aplican al instante · Clic derecho para el menú · Esc borra la búsqueda", tw: "變更立即生效 · 按右鍵開啟選單 · 按 Esc 清除搜尋", uk: "Зміни застосовуються одразу · ПКМ для меню · Esc скидає пошук", ar: "تُطبّق التغييرات فورًا · انقر بزر الفأرة الأيمن للقائمة · Esc يمسح البحث", fr: "Les changements sont immédiats · Clic droit : menu · Échap : effacer la recherche", de: "Änderungen gelten sofort · Rechtsklick: Menü · Esc leert die Suche", tr: "Değişiklikler hemen geçerli olur · Menü için sağ tıklayın · Esc aramayı temizler", pl: "Zmiany działają od razu · Prawy przycisk otwiera menu · Esc czyści wyszukiwanie"), t.dim),
         };
         text(mem, f_sm, fmsg, RECT { left: p(SIDE_W + 24), top: ch - p(FOOT_H), right: cw - p(24), bottom: ch }, fcol, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
