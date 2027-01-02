@@ -49,6 +49,10 @@ pub(super) fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Resu
     }
 }
 
+fn suite_powershell_exe() -> std::path::PathBuf {
+    std::path::PathBuf::from(winrust_common::launch::system_program("powershell.exe"))
+}
+
 fn approved_apply_args(version: &str) -> Option<String> {
     winrust_common::install::parse_ver(version).map(|_| format!("autoupdate approved {version}"))
 }
@@ -105,8 +109,9 @@ pub(crate) fn run_winrust_apply(version: String) {
     std::thread::spawn(move || {
         let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut used_legacy = false;
-        let code = if let Some(script) = winrust_common::install::suite_updater_script() {
-            let ps = std::path::PathBuf::from(winrust_common::launch::system_program(r"WindowsPowerShell\v1.0\powershell.exe"));
+        let suite_script = winrust_common::install::suite_updater_script();
+        let code = if let Some(script) = suite_script.as_ref() {
+            let ps = suite_powershell_exe();
             let ps_args = format!(
                 "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\" -Auto",
                 script.display()
@@ -180,7 +185,11 @@ pub(crate) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
-                note: t!("WinRust.exe не найден (возможно, удалён антивирусом).", "WinRust.exe not found (it may have been quarantined by antivirus).", ar: "لم يُعثر على WinRust.exe (ربما عزله برنامج مكافحة الفيروسات).", ja: "WinRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "WinRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 WinRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró WinRust.exe (puede haber sido bloqueado por el antivirus).", de: "WinRust.exe nicht gefunden (möglicherweise vom Antivirenprogramm entfernt).", fr: "WinRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "WinRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 WinRust.exe（可能已被防毒軟體隔離）。", ko: "WinRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "WinRust.exe не знайдено (можливо, видалений антивірусом).", pl: "Nie znaleziono WinRust.exe (antywirus mógł przenieść go do kwarantanny).").into(),
+                note: if suite_script.is_some() {
+                    "PowerShell updater could not be started. Run scripts\\Update-WinRustSmooth.ps1 directly.".into()
+                } else {
+                    t!("WinRust.exe не найден (возможно, удалён антивирусом).", "WinRust.exe not found (it may have been quarantined by antivirus).", ar: "لم يُعثر على WinRust.exe (ربما عزله برنامج مكافحة الفيروسات).", ja: "WinRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "WinRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 WinRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró WinRust.exe (puede haber sido bloqueado por el antivirus).", de: "WinRust.exe nicht gefunden (möglicherweise vom Antivirenprogramm entfernt).", fr: "WinRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "WinRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 WinRust.exe（可能已被防毒軟體隔離）。", ko: "WinRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "WinRust.exe не знайдено (можливо, видалений антивірусом).", pl: "Nie znaleziono WinRust.exe (antywirus mógł przenieść go do kwarantanny).").into()
+                },
             },
             Err(ElevatedErr::Blocked) => WrCheck {
                 busy: false,
@@ -332,6 +341,13 @@ mod tests {
         ] {
             assert_eq!(approved_apply_args(bad), None, "expected None for {bad:?}");
         }
+    }
+
+    #[test]
+    fn suite_powershell_resolves_to_absolute_existing_exe() {
+        let ps = suite_powershell_exe();
+        assert!(ps.is_absolute(), "expected absolute path, got {ps:?}");
+        assert!(ps.is_file(), "expected powershell.exe to exist at {ps:?}");
     }
 
     #[test]

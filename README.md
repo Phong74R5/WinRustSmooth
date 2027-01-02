@@ -24,7 +24,7 @@ Một bộ Windows Shell siêu nhẹ viết hoàn toàn bằng **Rust**, kết h
 2. Nhấp đúp file `.msi`, chọn các tính năng mong muốn (mặc định bật đầy đủ, riêng *Remove OneDrive* mặc định bỏ tích) rồi bấm **Install** và xác nhận UAC.
 3. Cài im lặng bằng dòng lệnh (PowerShell Admin):
    ```powershell
-   msiexec /i WinRustSmooth-Setup-1.0.13-x64.msi /qn
+   msiexec /i WinRustSmooth-Setup-1.0.14-x64.msi /qn
    # Tùy chọn thêm: REMOVE_ONEDRIVE=1 OVERWRITE_PRESETS=1
    ```
 
