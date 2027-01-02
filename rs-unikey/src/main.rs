@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateFontW,
@@ -25,7 +25,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{
+    CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     SendInput, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
@@ -39,7 +41,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, ChangeWindowMessageFilterEx, CreateIconIndirect, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, FindWindowW,
-    GetCursorPos, GetForegroundWindow, GetMessageW, HHOOK, HICON, HWND_BROADCAST, ICONINFO,
+    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HHOOK, HICON,
+    HWND_BROADCAST, ICONINFO,
     KBDLLHOOKSTRUCT, LLKHF_INJECTED, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
     MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
     SetForegroundWindow, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY,
@@ -71,6 +74,7 @@ struct AppState {
     icon_active: HICON,
     icon_en: HICON,
     last_fg: HWND,
+    last_fg_browser: bool,
     taskbar_msg: u32,
     style_msg: u32,
     reload_msg: u32,
@@ -117,64 +121,143 @@ fn is_caps_on() -> bool {
     unsafe { (GetKeyState(VK_CAPITAL as i32) & 1) != 0 }
 }
 
-fn send_edit(edit: &Edit) {
-    let utf16: Vec<u16> = edit.insert.encode_utf16().collect();
-    let mut inputs: Vec<INPUT> = Vec::with_capacity((edit.backspaces + utf16.len()) * 2);
+const EMPTY_CHAR: u16 = 0x202F; // Narrow No-Break Space: cancels Chrome/Edge Omnibox inline autocomplete selection before backspacing.
+const VK_BACK_SCAN: u16 = 0x0E;
 
-    for _ in 0..edit.backspaces {
-        inputs.push(INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VK_BACK,
-                    wScan: 0,
-                    dwFlags: 0,
-                    time: 0,
-                    dwExtraInfo: INJECT_TAG,
-                },
+fn is_browser_exe_name(exe_name: &str) -> bool {
+    matches!(
+        exe_name.to_ascii_lowercase().as_str(),
+        "chrome.exe"
+            | "msedge.exe"
+            | "brave.exe"
+            | "coccoc.exe"
+            | "browser.exe"
+            | "opera.exe"
+            | "opera_gx.exe"
+            | "vivaldi.exe"
+            | "firefox.exe"
+            | "zen.exe"
+            | "waterfox.exe"
+            | "floorp.exe"
+            | "librewolf.exe"
+            | "arc.exe"
+            | "chromium.exe"
+            | "thorium.exe"
+            | "comet.exe"
+            | "dia.exe"
+            | "yandex.exe"
+            | "excel.exe"
+    )
+}
+
+fn is_browser_autocomplete_host(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return false;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if proc.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(proc);
+        if !ok || len == 0 {
+            return false;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+        is_browser_exe_name(name)
+    }
+}
+
+fn push_unicode(inputs: &mut Vec<INPUT>, unit: u16) {
+    inputs.push(INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: 0,
+                wScan: unit,
+                dwFlags: KEYEVENTF_UNICODE,
+                time: 0,
+                dwExtraInfo: INJECT_TAG,
             },
-        });
-        inputs.push(INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VK_BACK,
-                    wScan: 0,
-                    dwFlags: KEYEVENTF_KEYUP,
-                    time: 0,
-                    dwExtraInfo: INJECT_TAG,
-                },
+        },
+    });
+    inputs.push(INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: 0,
+                wScan: unit,
+                dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: INJECT_TAG,
             },
-        });
+        },
+    });
+}
+
+fn push_backspace(inputs: &mut Vec<INPUT>) {
+    inputs.push(INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_BACK,
+                wScan: VK_BACK_SCAN,
+                dwFlags: 0,
+                time: 0,
+                dwExtraInfo: INJECT_TAG,
+            },
+        },
+    });
+    inputs.push(INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_BACK,
+                wScan: VK_BACK_SCAN,
+                dwFlags: KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: INJECT_TAG,
+            },
+        },
+    });
+}
+
+fn build_edit_inputs(edit: &Edit, browser_autocomplete_fix: bool) -> Vec<INPUT> {
+    let utf16: Vec<u16> = edit.insert.encode_utf16().collect();
+    let fix = browser_autocomplete_fix && edit.backspaces > 0;
+    let total_bs = edit.backspaces + usize::from(fix);
+    let mut inputs: Vec<INPUT> =
+        Vec::with_capacity((usize::from(fix) + total_bs + utf16.len()) * 2);
+
+    // On Chrome/Edge/Brave/Firefox/Excel address & cell bars, inline autocomplete highlights
+    // suggested text (e.g. `le[velup.com]`). Sending an empty char first replaces that highlight
+    // so the extra Backspace clears it cleanly and the remaining Backspaces delete the real char.
+    if fix {
+        push_unicode(&mut inputs, EMPTY_CHAR);
+    }
+
+    for _ in 0..total_bs {
+        push_backspace(&mut inputs);
     }
 
     for unit in utf16 {
-        inputs.push(INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: 0,
-                    wScan: unit,
-                    dwFlags: KEYEVENTF_UNICODE,
-                    time: 0,
-                    dwExtraInfo: INJECT_TAG,
-                },
-            },
-        });
-        inputs.push(INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: 0,
-                    wScan: unit,
-                    dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
-                    time: 0,
-                    dwExtraInfo: INJECT_TAG,
-                },
-            },
-        });
+        push_unicode(&mut inputs, unit);
     }
 
+    inputs
+}
+
+fn send_edit(edit: &Edit, browser_autocomplete_fix: bool) {
+    let inputs = build_edit_inputs(edit, browser_autocomplete_fix);
     if !inputs.is_empty() {
         unsafe {
             SendInput(
@@ -259,6 +342,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
 
     let mut swallow = false;
     let mut pending_edit: Option<Edit> = None;
+    let mut browser_fix = false;
 
     STATE.with(|cell| {
         let Ok(mut guard) = cell.try_borrow_mut() else { return };
@@ -343,12 +427,14 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
             return;
         }
 
-        // Reset buffer when foreground window changes.
+        // Reset buffer when foreground window changes and cache browser-autocomplete detection.
         let fg = unsafe { GetForegroundWindow() };
         if fg != st.last_fg {
             st.last_fg = fg;
+            st.last_fg_browser = is_browser_autocomplete_host(fg);
             st.reset_engines();
         }
+        browser_fix = st.last_fg_browser;
 
         if !st.cfg.enabled {
             return;
@@ -387,7 +473,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
     });
 
     if let Some(edit) = pending_edit {
-        send_edit(&edit);
+        send_edit(&edit, browser_fix);
     }
 
     if swallow {
@@ -844,6 +930,7 @@ fn main() {
             icon_active,
             icon_en,
             last_fg: null_mut(),
+            last_fg_browser: false,
             taskbar_msg,
             style_msg,
             reload_msg,
@@ -879,5 +966,47 @@ fn main() {
                 DestroyIcon(st.icon_en);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_autocomplete_hosts_are_detected() {
+        for exe in ["chrome.exe", "CHROME.EXE", "msedge.exe", "brave.exe", "coccoc.exe", "firefox.exe", "opera.exe", "vivaldi.exe", "arc.exe", "zen.exe", "EXCEL.EXE"] {
+            assert!(is_browser_exe_name(exe), "{exe} should enable autocomplete fix");
+        }
+        for exe in ["notepad.exe", "WINWORD.EXE", "Code.exe", "WindowsTerminal.exe"] {
+            assert!(!is_browser_exe_name(exe), "{exe} should not enable autocomplete fix");
+        }
+    }
+
+    #[test]
+    fn chrome_autocomplete_fix_prepends_empty_char_and_extra_backspace() {
+        let edit = Edit {
+            backspaces: 1,
+            insert: "ê".into(),
+        };
+        let normal = build_edit_inputs(&edit, false);
+        assert_eq!(normal.len(), 4); // 1 BS (down/up) + 1 char (down/up)
+
+        let chrome = build_edit_inputs(&edit, true);
+        assert_eq!(chrome.len(), 8); // 0x202F (down/up) + 2 BS (down/up) + 'ê' (down/up)
+        unsafe {
+            assert_eq!(chrome[0].Anonymous.ki.wScan, EMPTY_CHAR);
+            assert_eq!(chrome[2].Anonymous.ki.wVk, VK_BACK);
+            assert_eq!(chrome[2].Anonymous.ki.wScan, VK_BACK_SCAN);
+            assert_eq!(chrome[4].Anonymous.ki.wVk, VK_BACK);
+            assert_eq!(chrome[6].Anonymous.ki.wScan, 'ê' as u16);
+        }
+
+        // Zero-backspace edits never send EMPTY_CHAR or extra backspaces.
+        let no_bs = Edit {
+            backspaces: 0,
+            insert: "あ".into(),
+        };
+        assert_eq!(build_edit_inputs(&no_bs, true).len(), 2);
     }
 }
